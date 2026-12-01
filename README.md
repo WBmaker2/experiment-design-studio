@@ -3,6 +3,7 @@
 초등 5~6학년 과학 수업을 위한 실험 설계 웹앱입니다. 학생이 질문·가설·변인·절차·데이터·안전을 직접 설계하면, 실험 멘토 루미가 질문으로 다듬어 주고, 승인된 설계를 결정론적 시뮬레이션으로 실행해 데이터 분석과 보고서까지 완성합니다.
 
 - **배포 주소: <https://experiment-design-studio.web.app>**
+- **소스: <https://github.com/WBmaker2/experiment-design-studio>**
 - 설계 문서: [`docs/DESIGN.md`](docs/DESIGN.md)
 - 구현 계획: [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
 - Firebase·인증·AI 계획: [`docs/FIREBASE_AUTH_AI_PLAN.md`](docs/FIREBASE_AUTH_AI_PLAN.md)
