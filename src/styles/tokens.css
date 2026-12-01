@@ -1,0 +1,51 @@
+:root {
+  /* Paper & ink */
+  --paper: #fbf7ec;
+  --paper-2: #f3ecdc;
+  --paper-3: #fffdf7;
+  --grid: #e4dcc9;
+  --ink: #1f2a24;
+  --ink-soft: #5b6358;
+  --line: #d8cbb4;
+
+  /* Signal colors */
+  --teal: #2c7a7b;
+  --teal-deep: #1f5e5f;
+  --orange: #f28c28;
+  --orange-deep: #c96a12;
+  --orange-ink: #8a4a0b;
+  --blue: #3b6ea5;
+  --blue-deep: #28527f;
+  --sun: #f4c84a;
+  --sun-ink: #6b520a;
+  --red: #c94c4c;
+  --red-deep: #a93737;
+  --success: #2f8f5b;
+  --success-deep: #1f6b42;
+
+  /* Tints */
+  --teal-tint: #e4efec;
+  --orange-tint: #fcebda;
+  --blue-tint: #e6edf5;
+  --sun-tint: #fbf0cb;
+  --red-tint: #f8e5e2;
+  --success-tint: #e4f2e9;
+
+  /* Type */
+  --font-display: 'Jua', 'Gowun Dodum', 'Apple SD Gothic Neo', sans-serif;
+  --font-body: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
+    'Malgun Gothic', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+
+  /* Structure */
+  --shadow-sm: 2px 2px 0 rgba(31, 42, 36, 0.14);
+  --shadow: 4px 4px 0 rgba(31, 42, 36, 0.14);
+  --shadow-lg: 8px 8px 0 rgba(31, 42, 36, 0.13);
+  --r-sm: 7px;
+  --r-md: 11px;
+  --r-lg: 16px;
+  --header-height: 76px;
+  --focus: #245c9b;
+
+  color-scheme: light;
+}

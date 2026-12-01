@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The pilot stores each entity in its own collection:
+    // students, teachers, tokens, designSessions, templates, assignments,
+    // auditLogs, aiUsage, config/studio.
+    //
+    // The browser never talks to Firestore directly. All access goes through
+    // the /api/** Function, which uses the Admin SDK and bypasses these rules.
+
+    match /config/studio {
+      allow read, write: if false;
+    }
+
+    match /system/studio {
+      allow read, write: if false;
+    }
+
+    match /system/teacherAllowlist {
+      allow read, write: if false;
+    }
+
+    // Teacher profile mirrors are Admin-only too.
+    match /teachers/{uid} {
+      allow read, write: if false;
+    }
+
+    // No direct client reads or writes for any collection.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
