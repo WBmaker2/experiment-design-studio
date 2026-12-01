@@ -226,6 +226,9 @@ export interface AuditLog {
     | 'teacher_note'
     | 'session_deleted'
     | 'retention_cleanup'
+    | 'admin_teacher_added'
+    | 'admin_teacher_updated'
+    | 'admin_teacher_deleted'
     | 'data_reset';
   actorRole: 'student' | 'teacher' | 'server';
   actorUid: string;
@@ -322,4 +325,14 @@ export interface Classroom {
 export interface ApplyResult {
   ok: boolean;
   message: string;
+  isMaster?: boolean;
+}
+
+export interface TeacherAllowlistEntry {
+  email: string;
+  name?: string;
+  note?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  createdBy?: string;
 }

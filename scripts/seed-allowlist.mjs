@@ -3,8 +3,10 @@
  * 교사 Allowlist를 Firestore `system/teacherAllowlist` 문서에 기록한다.
  *
  * 사용:
- *   node scripts/seed-allowlist.mjs ketarou85@gmail.com teacher2@school.kr
+ *   node scripts/seed-allowlist.mjs teacher2@school.kr
  *   node scripts/seed-allowlist.mjs --list
+ *   node scripts/seed-allowlist.mjs --master <master-email>
+ *   node scripts/seed-allowlist.mjs --master --list
  *
  * Firebase CLI로 로그인한 관리자 계정의 OAuth 토큰을 사용한다.
  * (Firestore 보안 규칙은 클라이언트 접근을 모두 막고, 이 도구는 Admin 권한으로 쓴다.)
@@ -60,12 +62,13 @@ async function accessToken() {
   return body.access_token;
 }
 
-function docUrl(project) {
-  return `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/system/teacherAllowlist`;
+function docUrl(project, isMaster) {
+  const document = isMaster ? 'masterUsers' : 'teacherAllowlist';
+  return `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/system/${document}`;
 }
 
-async function readDoc(project, token) {
-  const response = await fetch(docUrl(project), {
+async function readDoc(project, token, isMaster) {
+  const response = await fetch(docUrl(project, isMaster), {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (response.status === 404) return null;
@@ -80,13 +83,15 @@ function emailsOf(doc) {
 
 async function main() {
   const args = process.argv.slice(2);
+  const isMaster = args.includes('--master');
   const project = projectId();
   const token = await accessToken();
-  const current = await readDoc(project, token);
+  const current = await readDoc(project, token, isMaster);
+  const label = isMaster ? '마스터' : '교사 Allowlist';
 
-  if (args.includes('--list') || args.length === 0) {
+  if (args.includes('--list') || args.length === 0 || (isMaster && args.length === 1)) {
     console.log(`프로젝트: ${project}`);
-    console.log(`Allowlist (${emailsOf(current).length}명):`);
+    console.log(`${label} (${emailsOf(current).length}명):`);
     for (const email of emailsOf(current)) console.log(`- ${email}`);
     if (!args.length) console.log('\n추가할 이메일을 인자로 넘겨 주세요.');
     return;
@@ -117,7 +122,7 @@ async function main() {
       updatedBy: { stringValue: process.env.USER ?? 'seed-script' },
     },
   };
-  const url = `${docUrl(project)}?updateMask.fieldPaths=emails&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=updatedBy`;
+  const url = `${docUrl(project, isMaster)}?updateMask.fieldPaths=emails&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=updatedBy`;
   const response = await fetch(url, {
     method: 'PATCH',
     headers: {
@@ -131,7 +136,7 @@ async function main() {
   }
   const saved = await response.json();
   console.log(`프로젝트: ${project}`);
-  console.log(`교사 Allowlist ${emails.length}명 저장 완료:`);
+  console.log(`${label} ${emails.length}명 저장 완료:`);
   for (const email of emailsOf(saved)) console.log(`- ${email}`);
   console.log('\nFunctions가 최대 5분 안에 새 목록을 반영해요.');
 }

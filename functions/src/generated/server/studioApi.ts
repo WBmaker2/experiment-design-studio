@@ -48,6 +48,7 @@ import {
   authAdapter,
   authStatus,
   type StudioAuthError,
+  type TeacherAllowlistEntry,
   type TeacherIdentity,
 } from './auth';
 
@@ -161,6 +162,7 @@ function upsertGoogleTeacher(db: StudioDatabase, identity: TeacherIdentity): Tea
     classroomIds: identity.classroomIds?.length
       ? identity.classroomIds
       : CLASSROOMS.map((item) => item.id),
+    isMaster: Boolean(identity.isMaster),
   };
   db.teachers[teacher.uid] = teacher;
   return teacher;
@@ -211,6 +213,63 @@ async function requireTeacher(db: StudioDatabase, req: IncomingMessage): Promise
     throw new ApiError(401, 'TEACHER_ONLY', '교사 확인이 필요해요.');
   }
   return teacher;
+}
+
+async function requireMaster(req: IncomingMessage): Promise<TeacherIdentity> {
+  const adapter = authAdapter();
+  if (!adapter?.verifyMaster || !adapter.listTeacherAllowlist || !adapter.saveTeacherAllowlist) {
+    throw new ApiError(
+      403,
+      'ADMIN_UNAVAILABLE',
+      '관리자 페이지는 Google 로그인 배포 환경에서만 사용할 수 있어요.',
+    );
+  }
+  try {
+    return await adapter.verifyMaster(req);
+  } catch (error) {
+    throw authErrorToApiError(error);
+  }
+}
+
+function normalizeTeacherEmail(value: unknown): string {
+  const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 160) {
+    throw new ApiError(400, 'INVALID_EMAIL', '교사 Google 이메일을 정확히 입력해 주세요.');
+  }
+  return email;
+}
+
+function cleanOptionalText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  return value.trim().slice(0, max);
+}
+
+function allowlistWithUpdates(
+  entries: TeacherAllowlistEntry[],
+  update: { email: string; nextEmail?: string; name?: string; note?: string; actor: string },
+): TeacherAllowlistEntry[] {
+  const index = entries.findIndex((entry) => entry.email.toLowerCase() === update.email);
+  if (index < 0) {
+    throw new ApiError(404, 'TEACHER_NOT_FOUND', '허용 목록에서 해당 교사를 찾을 수 없어요.');
+  }
+  const nextEmail = update.nextEmail ? normalizeTeacherEmail(update.nextEmail) : entries[index].email;
+  if (
+    nextEmail !== entries[index].email &&
+    entries.some((entry, itemIndex) => itemIndex !== index && entry.email.toLowerCase() === nextEmail)
+  ) {
+    throw new ApiError(409, 'TEACHER_EXISTS', '이미 허용 목록에 있는 이메일이에요.');
+  }
+  const now = nowIso();
+  const next = entries.slice();
+  next[index] = {
+    ...entries[index],
+    email: nextEmail,
+    name: update.name !== undefined ? update.name : entries[index].name,
+    note: update.note !== undefined ? update.note : entries[index].note,
+    updatedAt: now,
+    createdBy: entries[index].createdBy ?? update.actor,
+  };
+  return next;
 }
 
 function optionalStudent(db: StudioDatabase, req: IncomingMessage): StudentProfile | null {
@@ -397,6 +456,7 @@ async function bootstrapPayload(db: StudioDatabase, req: IncomingMessage) {
     mode: 'server' as const,
     student,
     teacher: Boolean(teacher),
+    isMaster: Boolean(teacher?.isMaster),
     teacherProfile: teacher
       ? { uid: teacher.uid, name: teacher.name, email: teacher.email }
       : null,
@@ -480,6 +540,118 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
+    if (path === '/admin/teachers' && method === 'GET') {
+      const master = await requireMaster(req);
+      const adapter = authAdapter();
+      if (!adapter?.listTeacherAllowlist) {
+        throw new ApiError(403, 'ADMIN_UNAVAILABLE', '관리자 페이지를 사용할 수 없어요.');
+      }
+      const teachers = (await adapter.listTeacherAllowlist()).sort((a, b) =>
+        a.email.localeCompare(b.email),
+      );
+      const masters = adapter.listMasterEmails ? await adapter.listMasterEmails() : [];
+      sendJson(res, 200, {
+        teachers,
+        masters,
+        master: { email: master.email, name: master.name },
+      });
+      return;
+    }
+
+    if (path === '/admin/teachers' && method === 'POST') {
+      const master = await requireMaster(req);
+      const adapter = authAdapter();
+      if (!adapter?.listTeacherAllowlist || !adapter.saveTeacherAllowlist) {
+        throw new ApiError(403, 'ADMIN_UNAVAILABLE', '관리자 페이지를 사용할 수 없어요.');
+      }
+      const body = await readJson(req);
+      const email = normalizeTeacherEmail(body.email);
+      const entries = await adapter.listTeacherAllowlist();
+      if (entries.some((entry) => entry.email.toLowerCase() === email)) {
+        throw new ApiError(409, 'TEACHER_EXISTS', '이미 허용 목록에 있는 이메일이에요.');
+      }
+      const now = nowIso();
+      const entry: TeacherAllowlistEntry = {
+        email,
+        name: cleanOptionalText(body.name, 40),
+        note: cleanOptionalText(body.note, 200),
+        createdAt: now,
+        updatedAt: now,
+        createdBy: master.email,
+      };
+      const next = [...entries, entry].sort((a, b) => a.email.localeCompare(b.email));
+      await adapter.saveTeacherAllowlist(next, master.email);
+      adapter.onAllowlistChanged?.();
+      appendAudit(db, {
+        action: 'admin_teacher_added',
+        actorRole: 'teacher',
+        actorUid: master.uid,
+        detail: `${master.email} 마스터가 ${email} 교사를 허용 목록에 추가했어요.`,
+      });
+      await saveDatabase(db);
+      sendJson(res, 200, { teachers: next });
+      return;
+    }
+
+    if (path === '/admin/teachers' && method === 'PATCH') {
+      const master = await requireMaster(req);
+      const adapter = authAdapter();
+      if (!adapter?.listTeacherAllowlist || !adapter.saveTeacherAllowlist) {
+        throw new ApiError(403, 'ADMIN_UNAVAILABLE', '관리자 페이지를 사용할 수 없어요.');
+      }
+      const body = await readJson(req);
+      const email = normalizeTeacherEmail(body.email);
+      const nextEmail = body.nextEmail ? normalizeTeacherEmail(body.nextEmail) : undefined;
+      const name = body.name !== undefined ? cleanOptionalText(body.name, 40) : undefined;
+      const note = body.note !== undefined ? cleanOptionalText(body.note, 200) : undefined;
+      const entries = await adapter.listTeacherAllowlist();
+      const next = allowlistWithUpdates(entries, {
+        email,
+        nextEmail,
+        name,
+        note,
+        actor: master.email,
+      });
+      await adapter.saveTeacherAllowlist(next, master.email);
+      adapter.onAllowlistChanged?.();
+      appendAudit(db, {
+        action: 'admin_teacher_updated',
+        actorRole: 'teacher',
+        actorUid: master.uid,
+        detail: `${master.email} 마스터가 ${email} 교사 정보를 수정했어요.`,
+      });
+      await saveDatabase(db);
+      sendJson(res, 200, { teachers: next });
+      return;
+    }
+
+    if (path === '/admin/teachers' && method === 'DELETE') {
+      const master = await requireMaster(req);
+      const adapter = authAdapter();
+      if (!adapter?.listTeacherAllowlist || !adapter.saveTeacherAllowlist) {
+        throw new ApiError(403, 'ADMIN_UNAVAILABLE', '관리자 페이지를 사용할 수 없어요.');
+      }
+      const body = await readJson(req);
+      const email = normalizeTeacherEmail(body.email);
+      const entries = await adapter.listTeacherAllowlist();
+      const removed = entries.find((entry) => entry.email.toLowerCase() === email);
+      if (!removed) {
+        throw new ApiError(404, 'TEACHER_NOT_FOUND', '허용 목록에서 해당 교사를 찾을 수 없어요.');
+      }
+      const next = entries.filter((entry) => entry.email.toLowerCase() !== email);
+      await adapter.saveTeacherAllowlist(next, master.email);
+      adapter.onAllowlistChanged?.();
+      appendAudit(db, {
+        action: 'admin_teacher_deleted',
+        actorRole: 'teacher',
+        actorUid: master.uid,
+        detail: `${master.email} 마스터가 ${email} 교사를 허용 목록에서 삭제했어요.`,
+      });
+      await saveDatabase(db);
+      sendJson(res, 200, { teachers: next });
+      return;
+    }
+
     if (path === '/joinClass' && method === 'POST') {
       const body = await readJson(req);
       const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
@@ -528,6 +700,7 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
       }
       sendJson(res, 200, {
         teacher: true,
+        isMaster: Boolean(teacher.isMaster),
         profile: { uid: teacher.uid, name: teacher.name, email: teacher.email },
       });
       return;

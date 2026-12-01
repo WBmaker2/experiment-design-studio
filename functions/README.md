@@ -11,7 +11,7 @@
 | 런타임 | Node.js 22 |
 | Hosting | <https://experiment-design-studio.web.app> |
 | Function | `studioApi` (512MiB, 120초, maxInstances 10) |
-| Firestore | Native, 엔티티별 컬렉션, `system/teacherAllowlist` |
+| Firestore | Native, 엔티티별 컬렉션, `system/teacherAllowlist`, `system/masterUsers` |
 | Secret | `OPENCODE_API_KEY`, `STUDIO_TEACHER_CODE`(비상용) |
 
 ## 동작 방식
@@ -19,7 +19,8 @@
 - 브라우저는 `/api/**`만 호출합니다. Hosting rewrite가 `studioApi`로 보냅니다.
 - Functions는 Admin SDK로 Firestore 컬렉션을 읽고 씁니다.
   - `students`, `teachers`, `tokens`, `designSessions`, `templates`, `assignments`, `auditLogs`, `aiUsage`, `config/studio`
-  - `system/teacherAllowlist`는 교사 인증 기준으로 따로 둡니다.
+  - `system/teacherAllowlist`는 교사 인증 기준, `system/masterUsers`는 마스터 관리자 기준으로 따로 둡니다.
+  - 마스터는 Google 로그인 후 `/admin`에서 교사 허용 목록을 추가·수정·삭제할 수 있습니다.
 - 저장은 직전 스냅샷과 비교해 **바뀐 문서만** batch로 씁니다. 다른 인스턴스가 만든 문서는 삭제하지 않습니다.
 - 인스턴스 간 stale read를 줄이기 위해 2초 캐시를 사용합니다.
 - 교사는 Google 로그인 후 `Authorization: Bearer <Firebase ID token>`을 보냅니다.
@@ -42,6 +43,7 @@ npm run build
 firebase deploy --only functions,hosting,firestore
 
 node scripts/seed-allowlist.mjs teacher@school.kr
+node scripts/seed-allowlist.mjs --master <master-email>
 ```
 
 Firebase 콘솔에서 다음도 확인합니다.
@@ -53,14 +55,20 @@ Firebase 콘솔에서 다음도 확인합니다.
 
 ## 교사 Allowlist 관리
 
+배포 환경에서는 마스터가 `/admin`에서 관리하는 것을 권장합니다.
+
 ```bash
 node scripts/seed-allowlist.mjs --list
 node scripts/seed-allowlist.mjs teacher1@school.kr teacher2@school.kr
+node scripts/seed-allowlist.mjs --master <master-email>
 ```
 
-- Functions는 Allowlist를 5분간 메모리 캐시합니다.
-- Firestore 보안 규칙은 클라이언트의 Allowlist 읽기·쓰기를 모두 거부합니다.
+- Functions는 Allowlist와 마스터 목록을 5분간 메모리 캐시합니다.
+- 관리자 페이지에서 변경하면 캐시를 즉시 비웁니다.
+- Firestore 보안 규칙은 클라이언트의 Allowlist·마스터 읽기/쓰기를 모두 거부합니다.
 - Allowlist에 없는 계정은 `403 TEACHER_NOT_ALLOWED`를 받습니다.
+- 마스터가 아닌 계정은 관리자 API에서 `403 ADMIN_ONLY`를 받습니다.
+- `STUDIO_MASTER_EMAILS` 환경 변수로 마스터를 추가할 수 있습니다. `system/masterUsers.emails`도 함께 사용합니다.
 
 ## 환경 변수
 

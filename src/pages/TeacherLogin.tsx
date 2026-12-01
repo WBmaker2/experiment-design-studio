@@ -10,7 +10,7 @@ import { Lumi } from '../components/Lumi';
 
 export default function TeacherLogin() {
   usePageTitle('교사 로그인');
-  const { teacher, authMode, loginTeacher, loginTeacherWithGoogle, notify } = useStudio();
+  const { teacher, isMaster, authMode, loginTeacher, loginTeacherWithGoogle, notify } = useStudio();
   const navigate = useNavigate();
   const location = useLocation();
   const [teacherCode, setTeacherCode] = useState(import.meta.env.DEV ? 'LUMI-TEACHER' : '');
@@ -19,7 +19,7 @@ export default function TeacherLogin() {
   const nextPath = from && from.startsWith('/teacher') ? from : '/teacher';
   const googleMode = authMode === 'google';
 
-  if (teacher) return <Navigate to={nextPath} replace />;
+  if (teacher) return <Navigate to={isMaster ? '/admin' : nextPath} replace />;
 
   async function handleGoogleLogin() {
     setBusy(true);
@@ -30,7 +30,7 @@ export default function TeacherLogin() {
         return;
       }
       notify(result.message);
-      navigate(nextPath, { replace: true });
+      navigate(result.isMaster ? '/admin' : nextPath, { replace: true });
     } finally {
       setBusy(false);
     }

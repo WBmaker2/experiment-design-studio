@@ -104,7 +104,7 @@ const TEACHER_NAV = [
 ];
 
 export function TeacherHeader() {
-  const { logoutTeacher } = useStudio();
+  const { logoutTeacher, isMaster } = useStudio();
   return (
     <header className="site-header site-header--app site-header--teacher">
       <div className="container header-inner">
@@ -119,6 +119,11 @@ export function TeacherHeader() {
               {item.label}
             </NavLink>
           ))}
+          {isMaster && (
+            <NavLink to="/admin" className="app-nav__admin">
+              관리자
+            </NavLink>
+          )}
         </nav>
         <div className="header-actions">
           <FontScaleControl idPrefix="font-teacher" />

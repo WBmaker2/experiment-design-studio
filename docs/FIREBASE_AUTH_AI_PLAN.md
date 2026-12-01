@@ -171,7 +171,7 @@ OpenCode 모델 목록의 `deepseek-v4.1-flash` 가격을 사용한다.
 | 항목 | 결과 |
 |---|---|
 | 배포 | https://experiment-design-studio.web.app (Functions·Hosting·Firestore) |
-| Google 로그인 | `ketarou85@gmail.com` 교사 로그인 성공, 교사 대시보드 진입 |
+| Google 로그인 | 마스터 Google 계정으로 교사 로그인 성공, 교사 대시보드 진입 |
 | Allowlist | `system/teacherAllowlist`에 2명 시드, 허용 계정만 통과 |
 | App Check | 토큰 없는 `curl` 요청 `401 APP_CHECK_REQUIRED` |
 | Firestore | `system/studio`에 세션 2개, AI 사용량 1건 저장 확인, 배포 환경 AI 검토 8.6초 (확인 후 시험 기록 비움) |

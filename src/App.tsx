@@ -20,6 +20,7 @@ import TeacherApprovals from './pages/teacher/Approvals';
 import TeacherPilot from './pages/teacher/Pilot';
 import TeacherReportView from './pages/teacher/ReportView';
 import TeacherSettings from './pages/teacher/Settings';
+import AdminTeachers from './pages/admin/AdminTeachers';
 import { RequireStudent, RequireTeacher, PublicHeader } from './components/ui/Shell';
 import { AppFooter } from './components/ui/Footer';
 import { Toast } from './components/Toast';
@@ -172,6 +173,14 @@ export default function App() {
           }
         />
 
+        <Route
+          path="/admin"
+          element={
+            <RequireTeacher>
+              <AdminTeachers />
+            </RequireTeacher>
+          }
+        />
         <Route
           path="/teacher"
           element={

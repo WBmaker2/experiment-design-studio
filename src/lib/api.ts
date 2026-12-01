@@ -8,6 +8,7 @@ import type {
   ExperimentTemplate,
   SimulationRun,
   StudentProfile,
+  TeacherAllowlistEntry,
   TemplateAssignment,
 } from '../types';
 import { firebaseAppCheckToken, firebaseIdToken } from './firebase';
@@ -33,6 +34,7 @@ export interface BootstrapResponse {
   mode: 'server';
   student: StudentProfile | null;
   teacher: boolean;
+  isMaster: boolean;
   teacherProfile: { uid: string; name: string; email: string } | null;
   sessions: DesignSession[];
   customTemplates: ExperimentTemplate[];
@@ -139,7 +141,7 @@ export function savePreferences(fontScale: 100 | 115 | 130) {
 }
 
 interface ApiOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   student?: boolean;
   teacher?: boolean;
@@ -257,9 +259,39 @@ export const api = {
 
   teacherSession(): Promise<{
     teacher: boolean;
+    isMaster: boolean;
     profile: { uid: string; name: string; email: string };
   }> {
     return request('/teacher/session', { body: {}, appCheck: true, timeoutMs: 25_000 });
+  },
+
+  adminTeachers(): Promise<{
+    teachers: TeacherAllowlistEntry[];
+    masters: string[];
+    master: { email: string; name: string };
+  }> {
+    return request('/admin/teachers', { timeoutMs: 20_000 });
+  },
+
+  adminAddTeacher(input: {
+    email: string;
+    name?: string;
+    note?: string;
+  }): Promise<{ teachers: TeacherAllowlistEntry[] }> {
+    return request('/admin/teachers', { method: 'POST', body: input, timeoutMs: 20_000 });
+  },
+
+  adminUpdateTeacher(input: {
+    email: string;
+    nextEmail?: string;
+    name?: string;
+    note?: string;
+  }): Promise<{ teachers: TeacherAllowlistEntry[] }> {
+    return request('/admin/teachers', { method: 'PATCH', body: input, timeoutMs: 20_000 });
+  },
+
+  adminDeleteTeacher(email: string): Promise<{ teachers: TeacherAllowlistEntry[] }> {
+    return request('/admin/teachers', { method: 'DELETE', body: { email }, timeoutMs: 20_000 });
   },
 
   logout(): Promise<{ ok: boolean }> {

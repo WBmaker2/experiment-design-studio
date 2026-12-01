@@ -14538,3 +14538,255 @@ body,
     display: none !important;
   }
 }
+
+/* 마스터 관리자: 교사 Google 계정 관리 */
+.app-nav__admin {
+  color: var(--orange-ink) !important;
+  font-weight: 800;
+}
+
+.admin-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.admin-card {
+  padding: 22px;
+}
+
+.admin-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.admin-card__head h2 {
+  margin: 4px 0 0;
+  font-size: 1.15rem;
+}
+
+.admin-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--teal-tint);
+  color: var(--teal-deep);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.admin-masters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+}
+
+.admin-masters code {
+  padding: 3px 7px;
+  border: 1px solid rgba(201, 106, 18, 0.25);
+  border-radius: 6px;
+  background: var(--orange-tint);
+  color: var(--orange-ink);
+  font-size: 0.68rem;
+}
+
+.admin-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+  gap: 12px;
+  align-items: end;
+}
+
+.admin-form .field {
+  margin: 0;
+}
+
+.admin-form .field--wide {
+  grid-column: 1 / -1;
+}
+
+.admin-form .btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.admin-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 14px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  line-height: 1.55;
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid rgba(31, 42, 36, 0.1);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-table th {
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.admin-table tr.is-editing {
+  background: var(--orange-tint);
+}
+
+.admin-email {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.admin-badge {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--orange);
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-actions .btn {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 0.7rem;
+}
+
+.admin-table .input--sm {
+  min-height: 32px;
+  padding: 5px 8px;
+  font-size: 0.74rem;
+}
+
+.admin-date {
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.admin-empty {
+  padding: 26px 8px;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.admin-signin {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 42px 24px;
+  text-align: center;
+}
+
+.admin-signin h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.admin-signin p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.84rem;
+}
+
+.admin-delete-target {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--paper-2);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 980px) {
+  .admin-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-form {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .admin-table,
+  .admin-table tbody,
+  .admin-table tr,
+  .admin-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .admin-table tr {
+    margin-bottom: 10px;
+    padding: 10px;
+    border: 1px solid rgba(31, 42, 36, 0.12);
+    border-radius: 10px;
+    background: var(--paper-3);
+  }
+
+  .admin-table td {
+    display: grid;
+    grid-template-columns: 70px minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px 0;
+    border: 0;
+  }
+
+  .admin-table td::before {
+    content: attr(data-label);
+    color: var(--ink-soft);
+    font-size: 0.68rem;
+    font-weight: 700;
+  }
+
+  .admin-actions {
+    justify-content: flex-start;
+  }
+}

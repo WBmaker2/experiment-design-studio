@@ -51,8 +51,9 @@ npm run ai:eval     # 실제 OpenCode 키로 품질·비용·지연 측정 (개�
 5. `설계 검토`에서 학생 설계, 루브릭, AI 이슈, 교사 메모를 확인합니다.
 6. 학생이 보고서에서 실제 실험 확인을 요청하면 `실험 승인`에서 승인·반려합니다.
 7. `파일럿`에서 설계 완료율, 변인 정확도, 분석 향상도, 안전 플래그를 확인하고 CSV로 내려받습니다.
+8. 마스터 계정으로 로그인하면 `/admin`에서 교사 Google 계정을 추가·수정·삭제할 수 있습니다. 교사 화면 상단에도 `관리자` 링크가 보입니다.
 
-> 배포 환경의 교사 인증은 Google 로그인 + Firestore Allowlist(`system/teacherAllowlist`)입니다. 로컬 개발만 확인 코드를 사용하며, 배포 Functions는 확인 코드 로그인을 거부합니다.
+> 배포 환경의 교사 인증은 Google 로그인 + Firestore Allowlist(`system/teacherAllowlist`)입니다. 마스터 목록은 `system/masterUsers`에 있습니다. 로컬 개발만 확인 코드를 사용하며, 배포 Functions는 확인 코드 로그인을 거부합니다.
 
 체험용 학급 코드:
 
@@ -88,6 +89,7 @@ npm run ai:eval     # 실제 OpenCode 키로 품질·비용·지연 측정 (개�
 ### 교실 운영
 
 - Google 로그인 + Firestore 교사 Allowlist (배포 환경)
+- 마스터 관리자 페이지 `/admin`: 교사 Google 계정 추가·수정·삭제
 - reCAPTCHA Enterprise App Check로 `/health`를 제외한 모든 API 보호
 - 개발 서버는 기존 교사 확인 코드 사용
 - 학급별 템플릿 배정
@@ -150,7 +152,10 @@ npm run build:functions
 npm run build
 firebase deploy --only functions,hosting,firestore
 node scripts/seed-allowlist.mjs teacher@school.kr   # 교사 Allowlist
+node scripts/seed-allowlist.mjs --master <master-email>  # 마스터 관리자
 ```
+
+마스터는 `/admin`에서 교사 계정을 관리합니다. `STUDIO_MASTER_EMAILS` 환경 변수로도 마스터를 추가할 수 있습니다.
 
 배포 환경은 다음 보안을 사용합니다.
 
@@ -180,6 +185,7 @@ npm run pilot:30    # 개발 서버 + 실제 AI 표본 6명
 - 실제 데이터의 조건 누락·반복 부족 검증
 - AI 목 응답이 기존 이슈 id만 사용하고 점수를 바꾸지 않는지
 - API에서 학생이 교사 승인을 할 수 없는지, 승인 전 실제 데이터 입력이 막히는지
+- 마스터 관리자만 교사 허용 목록을 조회·추가·수정·삭제할 수 있는지
 - 교사 코드 오류가 거부되는지
 - Firebase Functions가 파싱한 body를 API가 다시 읽는지
 - App Check 토큰 없음/있음, Google 교사 허용/거부, Google 모드에서 확인 코드 차단
@@ -196,12 +202,12 @@ src/                 React 앱
   context/           서버/로컬 모드, Google 교사 세션 상태와 액션
   data/              템플릿 7개, 단계 안내, 루브릭, 안전 규칙
   lib/               시뮬레이션, 채점, 분석, API, Firebase, 실제 데이터, 파일럿 지표
-  pages/             학생·교사·공개 화면
+  pages/             학생·교사·관리자·공개 화면
 server/              Vite 개발 API, JSON 저장소, AI 프록시, 인증 어댑터
 functions/           Firebase Functions v2 배포 어댑터 (컬렉션 저장, Google/App Check)
 shared/prompts/      AI 프롬프트 v1
 scripts/             함수 동기화, API 스모크, Allowlist 시드, AI 평가, 30명 리허설
-tests/               Vitest 핵심·API 인증·Firestore diff 테스트
+tests/               Vitest 핵심·API 인증·마스터 관리·Firestore diff 테스트
 docs/                설계·구현 계획·파일럿·AI 결과·업데이트 문서
 firestore.rules      클라이언트 직접 접근 차단
 ```

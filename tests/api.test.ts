@@ -4,6 +4,7 @@ import {
   configureAuth,
   StudioAuthError,
   type StudioAuthAdapter,
+  type TeacherAllowlistEntry,
   type TeacherIdentity,
 } from '../server/auth';
 import { configureStorage, type StudioDatabase } from '../server/store';
@@ -87,6 +88,38 @@ function baseAdapter(overrides: Partial<StudioAuthAdapter> = {}): StudioAuthAdap
     ...overrides,
   };
 }
+
+function adminAdapter(initial: TeacherAllowlistEntry[] = [{ email: 'teacher@example.com' }]) {
+  let allowlist = initial;
+  const adapter = baseAdapter({
+    async verifyMaster(req) {
+      if (req.headers.authorization !== 'Bearer master-token') {
+        throw new StudioAuthError(403, 'ADMIN_ONLY', '마스터 관리자가 아니에요.');
+      }
+      return {
+        uid: 'master_test',
+        email: 'master@example.com',
+        name: '마스터',
+        isMaster: true,
+      };
+    },
+    async listMasterEmails() {
+      return ['master@example.com'];
+    },
+    async listTeacherAllowlist() {
+      return allowlist;
+    },
+    async saveTeacherAllowlist(entries) {
+      allowlist = entries;
+    },
+  });
+  return {
+    adapter,
+    getAllowlist: () => allowlist,
+  };
+}
+
+const masterHeaders = { authorization: 'Bearer master-token' };
 
 beforeEach(() => {
   memoryStorage();
@@ -208,5 +241,80 @@ describe('Google teacher authentication', () => {
     });
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('GOOGLE_LOGIN_REQUIRED');
+  });
+});
+
+describe('Master teacher-allowlist admin API', () => {
+  it('lists teacher accounts for a master', async () => {
+    const { adapter } = adminAdapter([{ email: 'teacher@example.com', name: '기존 선생' }]);
+    configureAuth(adapter);
+    const response = await call({ url: '/api/admin/teachers', headers: masterHeaders });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().teachers).toHaveLength(1);
+    expect(response.json().masters).toEqual(['master@example.com']);
+  });
+
+  it('adds, edits, and deletes a teacher account', async () => {
+    const { adapter, getAllowlist } = adminAdapter([]);
+    configureAuth(adapter);
+
+    const added = await call({
+      method: 'POST',
+      url: '/api/admin/teachers',
+      headers: masterHeaders,
+      body: { email: 'New.Teacher@School.kr', name: '새 선생', note: '5학년' },
+    });
+    expect(added.statusCode).toBe(200);
+    expect(added.json().teachers[0].email).toBe('new.teacher@school.kr');
+    expect(getAllowlist()).toHaveLength(1);
+
+    const updated = await call({
+      method: 'PATCH',
+      url: '/api/admin/teachers',
+      headers: masterHeaders,
+      body: {
+        email: 'new.teacher@school.kr',
+        nextEmail: 'moved.teacher@school.kr',
+        name: '옮긴 선생',
+        note: '',
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().teachers[0].email).toBe('moved.teacher@school.kr');
+    expect(updated.json().teachers[0].note).toBe('');
+
+    const deleted = await call({
+      method: 'DELETE',
+      url: '/api/admin/teachers',
+      headers: masterHeaders,
+      body: { email: 'moved.teacher@school.kr' },
+    });
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json().teachers).toEqual([]);
+    expect(getAllowlist()).toEqual([]);
+  });
+
+  it('rejects non-master accounts', async () => {
+    const { adapter } = adminAdapter();
+    configureAuth(adapter);
+    const response = await call({
+      url: '/api/admin/teachers',
+      headers: { authorization: 'Bearer other-token' },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe('ADMIN_ONLY');
+  });
+
+  it('rejects duplicate emails', async () => {
+    const { adapter } = adminAdapter([{ email: 'teacher@example.com' }]);
+    configureAuth(adapter);
+    const response = await call({
+      method: 'POST',
+      url: '/api/admin/teachers',
+      headers: masterHeaders,
+      body: { email: 'TEACHER@example.com' },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe('TEACHER_EXISTS');
   });
 });

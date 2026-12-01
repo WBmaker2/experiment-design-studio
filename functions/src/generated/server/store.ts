@@ -14,6 +14,7 @@ export interface TeacherRecord {
   email: string;
   name: string;
   classroomIds: string[];
+  isMaster?: boolean;
 }
 
 export interface TokenRecord {

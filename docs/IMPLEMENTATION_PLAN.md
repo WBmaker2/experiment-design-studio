@@ -173,7 +173,7 @@
 - 배포 URL 브라우저 확인
   - 학생 입장 → 예시 설계 → AI 검토 100점 → 검토 화면
   - App Check 없는 `curl` 요청 401 `APP_CHECK_REQUIRED`
-  - Google 계정 `ketarou85@gmail.com` 교사 로그인 → 교사 대시보드
+  - 마스터 Google 계정으로 교사 로그인 → 교사 대시보드
   - Firestore에 세션·AI 사용량·목록 비용 저장 확인
 - 실제 OpenCode 키 AI 평가 (`docs/AI_EVAL_RESULTS.md`)
   - 설계 검토 7회 + 분석 1회 + 힌트 1회 모두 성공
@@ -216,3 +216,14 @@
 - 테스트 30개 통과
   - 기존 24개 + Firestore diff 6개
 - 실제 5~6학년 30명 수업은 여전히 사람이 필요합니다.
+
+## 마스터 관리자 추가 (2026-12-02)
+
+- `system/masterUsers`에 마스터 Google 계정 등록
+- 마스터가 Google 로그인하면 `/admin`으로 이동
+- `/admin`에서 교사 Google 계정 추가·수정·삭제
+- 교사 허용 목록은 `system/teacherAllowlist`의 `emails`와 `entries`를 함께 갱신
+- 관리자 변경 시 Allowlist 캐시 즉시 무효화
+- 마스터가 아닌 계정은 `403 ADMIN_ONLY`
+- 감사 로그: `admin_teacher_added`, `admin_teacher_updated`, `admin_teacher_deleted`
+- 테스트 34개 통과

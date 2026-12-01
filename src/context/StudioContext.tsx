@@ -86,6 +86,7 @@ interface StudioContextValue {
   allowReset: boolean;
   student: StudentProfile | null;
   teacher: boolean;
+  isMaster: boolean;
   sessions: DesignSession[];
   mySessions: DesignSession[];
   templates: ExperimentTemplate[];
@@ -215,6 +216,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<BackendMode>('booting');
   const [ready, setReady] = useState(false);
   const [serverAi, setServerAi] = useState<AiStatus | null>(null);
+  const [isMaster, setIsMaster] = useState(false);
   const [authMode, setAuthMode] = useState<StudioAuthStatus['teacherMode']>('code');
   const [appCheckEnabled, setAppCheckEnabled] = useState(false);
   const [allowReset, setAllowReset] = useState(true);
@@ -249,6 +251,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [state, mode]);
 
   const applyBootstrap = useCallback((data: BootstrapResponse) => {
+    setIsMaster(Boolean(data.isMaster));
     setState((prev) => ({
       ...prev,
       student: data.student,
@@ -268,6 +271,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearServerState = useCallback(() => {
+    setIsMaster(false);
     setState((prev) => ({
       ...prev,
       student: null,
@@ -482,6 +486,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (mode === 'server') {
       try {
         await api.teacherLogin(code);
+        setIsMaster(false);
         setState((prev) => ({ ...prev, teacher: true }));
         await refresh();
         return { ok: true, message: '교사 모드로 들어왔어요.' };
@@ -495,6 +500,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (code.trim() !== 'LUMI-TEACHER') {
       return { ok: false, message: '교사 확인 코드를 다시 확인해 주세요.' };
     }
+    setIsMaster(false);
     setState((prev) => ({ ...prev, teacher: true }));
     logLocalAudit({
       action: 'teacher_login',
@@ -508,11 +514,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const loginTeacherWithGoogle = useCallback(async (): Promise<ApplyResult> => {
     try {
       const credential = await signInTeacherWithGoogle();
-      await api.teacherSession();
+      const session = await api.teacherSession();
+      setIsMaster(Boolean(session.isMaster));
       setState((prev) => ({ ...prev, teacher: true }));
       await refresh();
       const email = credential.user.email ?? 'Google 계정';
-      return { ok: true, message: `${email}으로 교사 모드에 들어왔어요.` };
+      return {
+        ok: true,
+        message: session.isMaster
+          ? `${email} 마스터 계정으로 들어왔어요.`
+          : `${email}으로 교사 모드에 들어왔어요.`,
+        isMaster: Boolean(session.isMaster),
+      };
     } catch (error) {
       if (error instanceof ApiError) {
         await signOutFirebase();
@@ -539,11 +552,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (mode === 'server') {
       if (authMode === 'google') void signOutFirebase();
       setTeacherToken(null);
+      setIsMaster(false);
       setState((prev) => ({ ...prev, teacher: false }));
       if (getStudentToken()) void refresh();
       else setState((prev) => ({ ...prev, sessions: [], auditLogs: [], customTemplates: [] }));
       return;
     }
+    setIsMaster(false);
     setState((prev) => ({ ...prev, teacher: false }));
   }, [authMode, mode, refresh]);
 
@@ -1343,6 +1358,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     allowReset,
     student: state.student,
     teacher: state.teacher,
+    isMaster,
     sessions: state.sessions,
     mySessions,
     templates,

@@ -8,6 +8,16 @@ export interface TeacherIdentity {
   email: string;
   name: string;
   classroomIds?: string[];
+  isMaster?: boolean;
+}
+
+export interface TeacherAllowlistEntry {
+  email: string;
+  name?: string;
+  note?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  createdBy?: string;
 }
 
 /**
@@ -21,6 +31,15 @@ export interface StudioAuthAdapter {
   verifyTeacher(req: IncomingMessage): Promise<TeacherIdentity>;
   /** Throws when the App Check token is missing or invalid. */
   verifyAppCheck(token: string): Promise<void>;
+  /** Master-only APIs. Only the Google deployment adapter provides these. */
+  verifyMaster?: (req: IncomingMessage) => Promise<TeacherIdentity>;
+  listMasterEmails?: () => Promise<string[]>;
+  listTeacherAllowlist?: () => Promise<TeacherAllowlistEntry[]>;
+  saveTeacherAllowlist?: (
+    entries: TeacherAllowlistEntry[],
+    actorEmail: string,
+  ) => Promise<void>;
+  onAllowlistChanged?: () => void;
 }
 
 export class StudioAuthError extends Error {
