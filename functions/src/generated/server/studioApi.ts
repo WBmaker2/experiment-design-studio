@@ -504,6 +504,8 @@ function createSession(db: StudioDatabase, student: StudentProfile, template: Ex
   return session;
 }
 
+// Local Vite development only. The Firebase adapter runs in Google mode and
+// rejects this endpoint, so teacher codes are never used in the deployment.
 const TEACHER_CODE = () => process.env.STUDIO_TEACHER_CODE || 'LUMI-TEACHER';
 
 export async function handleStudioApi(req: IncomingMessage, res: ServerResponse): Promise<void> {

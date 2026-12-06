@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { TeacherHeader } from '../../components/ui/Shell';
+import { PublicHeader, TeacherHeader } from '../../components/ui/Shell';
 import { AppFooter } from '../../components/ui/Footer';
 import { usePageTitle } from '../../components/usePageTitle';
 import { useStudio } from '../../context/StudioContext';
@@ -140,7 +140,7 @@ export default function AdminTeachers() {
 
   return (
     <div className="page page--admin">
-      <TeacherHeader />
+      {teacher ? <TeacherHeader /> : <PublicHeader minimal />}
       <main id="main" tabIndex={-1} className="container teacher-main admin-main">
         <header className="teacher-head">
           <div>

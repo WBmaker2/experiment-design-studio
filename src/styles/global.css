@@ -861,6 +861,7 @@ textarea:focus-visible {
   width: 100%;
 }
 
+.btn:disabled,
 .btn[aria-disabled='true'],
 .btn.is-disabled {
   opacity: 0.5;
@@ -869,10 +870,15 @@ textarea:focus-visible {
   cursor: not-allowed;
 }
 
+.btn:disabled:hover,
 .btn[aria-disabled='true']:hover,
 .btn.is-disabled:hover {
   transform: none;
   box-shadow: none;
+}
+
+.btn:disabled.btn-pulse::after {
+  display: none;
 }
 
 .btn.is-busy {
@@ -3596,6 +3602,19 @@ input[type='checkbox'] {
   margin-top: 14px;
   color: var(--ink-soft);
   font-size: 0.7rem;
+}
+
+.login-card__footnote--dev {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.login-card__footnote--dev .text-link {
+  font-size: 0.7rem;
+}
+
+.login-card .notice {
+  margin-bottom: 16px;
 }
 
 .login-card .back-link {

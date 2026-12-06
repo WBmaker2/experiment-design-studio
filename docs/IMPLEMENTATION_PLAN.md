@@ -28,7 +28,7 @@
 
 - [x] Vite 개발/프리뷰 서버의 `/api/**` 미들웨어
 - [x] JSON 파일 기반 개발용 저장소 (`.data/studio.json`, git 제외)
-- [x] 학생 익명 토큰 입장과 교사 확인 코드 로그인
+- [x] 학생 익명 토큰 입장과 교사 Google 로그인 (로컬 개발은 개발용 세션)
 - [x] 역할·학급·세션 소유권 검증
 - [x] 서버 측 설계 저장·검토·시뮬레이션·분석·보고서 생성
 - [x] 교사 승인·반려·감사 로그
@@ -159,7 +159,7 @@
 - Hosting: https://experiment-design-studio.web.app
 - Functions: `studioApi` (Node.js 22, 512MiB, maxInstances 1)
 - Firestore: Native, 서울 리전, `system/studio` + `system/teacherAllowlist`
-- Secret Manager: `OPENCODE_API_KEY`, `STUDIO_TEACHER_CODE`(비상용)
+- Secret Manager: `OPENCODE_API_KEY` (교사 확인 코드는 로컬 개발 전용)
 - Google 로그인 제공업체와 승인 도메인, reCAPTCHA Enterprise App Check 등록 완료
 
 ### 통과한 검사

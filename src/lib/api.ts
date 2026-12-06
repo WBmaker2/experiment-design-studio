@@ -214,7 +214,8 @@ export const api = {
   async health(): Promise<HealthResponse | null> {
     try {
       const response = await fetch('/api/health', {
-        signal: AbortSignal.timeout(1_800),
+        signal: AbortSignal.timeout(4_000),
+        cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
       if (!response.ok) return null;

@@ -44,8 +44,8 @@ npm run ai:eval     # 실제 OpenCode 키로 품질·비용·지연 측정 (개�
 
 ### 교사
 
-1. 배포 주소에서는 `/login`에서 **Google 계정으로 로그인**합니다. 교사 Allowlist에 등록된 이메일만 들어갈 수 있습니다.
-2. 로컬 개발 서버(`npm run dev`)에서는 기존 교사 확인 코드 `LUMI-TEACHER`를 사용합니다.
+1. `/login`에서 **Google 계정으로 로그인**합니다. 학교에서 미리 등록한 Google 이메일만 들어갈 수 있습니다.
+2. 로그인이 안 되면 본인 Google 이메일을 학교 관리자에게 알려 주세요. 등록 후 바로 들어올 수 있습니다.
 3. 대시보드에서 학급 현황과 최근 설계를 확인합니다.
 4. `템플릿`에서 학급별 템플릿을 배정하거나 새 템플릿 초안을 만듭니다.
 5. `설계 검토`에서 학생 설계, 루브릭, AI 이슈, 교사 메모를 확인합니다.
@@ -53,7 +53,7 @@ npm run ai:eval     # 실제 OpenCode 키로 품질·비용·지연 측정 (개�
 7. `파일럿`에서 설계 완료율, 변인 정확도, 분석 향상도, 안전 플래그를 확인하고 CSV로 내려받습니다.
 8. 마스터 계정으로 로그인하면 `/admin`에서 교사 Google 계정을 추가·수정·삭제할 수 있습니다. 교사 화면 상단에도 `관리자` 링크가 보입니다.
 
-> 배포 환경의 교사 인증은 Google 로그인 + Firestore Allowlist(`system/teacherAllowlist`)입니다. 마스터 목록은 `system/masterUsers`에 있습니다. 로컬 개발만 확인 코드를 사용하며, 배포 Functions는 확인 코드 로그인을 거부합니다.
+> 배포 환경의 교사 인증은 Google 로그인 + Firestore 교사 등록 명단(`system/teacherAllowlist`)입니다. 마스터 목록은 `system/masterUsers`에 있습니다. 교사 확인 코드는 배포 환경에서 사용하지 않으며, 배포 Functions는 확인 코드 로그인을 거부합니다.
 
 체험용 학급 코드:
 
@@ -88,10 +88,10 @@ npm run ai:eval     # 실제 OpenCode 키로 품질·비용·지연 측정 (개�
 
 ### 교실 운영
 
-- Google 로그인 + Firestore 교사 Allowlist (배포 환경)
+- Google 로그인 + Firestore 교사 등록 명단 (배포 환경)
 - 마스터 관리자 페이지 `/admin`: 교사 Google 계정 추가·수정·삭제
 - reCAPTCHA Enterprise App Check로 `/health`를 제외한 모든 API 보호
-- 개발 서버는 기존 교사 확인 코드 사용
+- 로컬 개발은 화면에 노출되지 않는 개발용 체험 세션 사용
 - 학급별 템플릿 배정
 - 참여 학생 명단
 - 실제 실험 승인 후 실제 측정값 입력
@@ -147,10 +147,9 @@ npm run dev
 firebase login
 firebase use experiment-design-studio
 firebase functions:secrets:set OPENCODE_API_KEY
-firebase functions:secrets:set STUDIO_TEACHER_CODE   # 비상용, Google 모드에서는 사용 안 함
 npm run build:functions
 npm run build
-firebase deploy --only functions,hosting,firestore
+firebase deploy --only functions:studioApi,hosting,firestore
 node scripts/seed-allowlist.mjs teacher@school.kr   # 교사 Allowlist
 node scripts/seed-allowlist.mjs --master <master-email>  # 마스터 관리자
 ```

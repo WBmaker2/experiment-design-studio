@@ -12,7 +12,7 @@
 | Hosting | <https://experiment-design-studio.web.app> |
 | Function | `studioApi` (512MiB, 120초, maxInstances 10) |
 | Firestore | Native, 엔티티별 컬렉션, `system/teacherAllowlist`, `system/masterUsers` |
-| Secret | `OPENCODE_API_KEY`, `STUDIO_TEACHER_CODE`(비상용) |
+| Secret | `OPENCODE_API_KEY` |
 
 ## 동작 방식
 
@@ -25,6 +25,7 @@
 - 인스턴스 간 stale read를 줄이기 위해 2초 캐시를 사용합니다.
 - 교사는 Google 로그인 후 `Authorization: Bearer <Firebase ID token>`을 보냅니다.
 - Functions가 ID 토큰을 검증하고, `system/teacherAllowlist.emails`에 있는 이메일만 허용합니다.
+- 교사 확인 코드는 로컬 개발 서버 전용입니다. Functions는 Google 모드로만 동작하며 확인 코드 로그인을 거부합니다.
 - App Check는 `/api/health`를 제외한 모든 요청에서 `x-firebase-appcheck` 토큰을 검증합니다.
 - AI 키는 Secret Manager에서만 런타임으로 주입됩니다.
 - `functions/src/generated/`는 `npm run sync:functions`가 만드는 파일이므로 직접 수정하지 않습니다.
@@ -36,15 +37,16 @@ firebase login
 firebase use experiment-design-studio
 
 firebase functions:secrets:set OPENCODE_API_KEY
-firebase functions:secrets:set STUDIO_TEACHER_CODE
 
 npm run build:functions
 npm run build
-firebase deploy --only functions,hosting,firestore
+firebase deploy --only functions:studioApi,hosting,firestore
 
 node scripts/seed-allowlist.mjs teacher@school.kr
 node scripts/seed-allowlist.mjs --master <master-email>
 ```
+
+> 이 Firebase 프로젝트에는 이 저장소 밖에서 만든 다른 함수가 있을 수 있습니다. `--only functions`로 전체 배포하면 그 함수들을 삭제하려고 하므로, 반드시 `functions:studioApi`처럼 이 함수만 지정하세요.
 
 Firebase 콘솔에서 다음도 확인합니다.
 

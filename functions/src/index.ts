@@ -249,7 +249,7 @@ export const studioApi = onRequest(
     timeoutSeconds: 120,
     memory: '512MiB',
     maxInstances: 10,
-    secrets: ['OPENCODE_API_KEY', 'STUDIO_TEACHER_CODE'],
+    secrets: ['OPENCODE_API_KEY'],
   },
   async (req, res) => {
     await handleStudioApi(req, res);

@@ -5,23 +5,36 @@ import { AppFooter } from '../components/ui/Footer';
 import { usePageTitle } from '../components/usePageTitle';
 import { useStudio } from '../context/StudioContext';
 import { Button } from '../components/ui/Button';
+import { Notice } from '../components/ui/Feedback';
 import { Icon } from '../components/Icon';
 import { Lumi } from '../components/Lumi';
 
 export default function TeacherLogin() {
   usePageTitle('교사 로그인');
-  const { teacher, isMaster, authMode, loginTeacher, loginTeacherWithGoogle, notify } = useStudio();
+  const {
+    teacher,
+    isMaster,
+    mode,
+    authMode,
+    loginTeacherWithGoogle,
+    loginDevTeacher,
+    notify,
+  } = useStudio();
   const navigate = useNavigate();
   const location = useLocation();
-  const [teacherCode, setTeacherCode] = useState(import.meta.env.DEV ? 'LUMI-TEACHER' : '');
   const [busy, setBusy] = useState(false);
   const from = (location.state as { from?: string } | null)?.from;
   const nextPath = from && from.startsWith('/teacher') ? from : '/teacher';
-  const googleMode = authMode === 'google';
+  const serverReady = mode === 'server';
+  const showDevLogin = import.meta.env.DEV && authMode === 'code';
 
   if (teacher) return <Navigate to={isMaster ? '/admin' : nextPath} replace />;
 
   async function handleGoogleLogin() {
+    if (!serverReady) {
+      notify('교사 로그인은 스튜디오 서버에 연결된 상태에서만 할 수 있어요.', 'caution');
+      return;
+    }
     setBusy(true);
     try {
       const result = await loginTeacherWithGoogle();
@@ -36,15 +49,15 @@ export default function TeacherLogin() {
     }
   }
 
-  async function handleCodeLogin() {
+  async function handleDevLogin() {
     setBusy(true);
     try {
-      const result = await loginTeacher(teacherCode);
+      const result = await loginDevTeacher();
       if (!result.ok) {
         notify(result.message, 'caution');
         return;
       }
-      notify('교사 모드로 들어왔어요. 학급을 확인해 보세요.');
+      notify(result.message);
       navigate(nextPath, { replace: true });
     } finally {
       setBusy(false);
@@ -112,82 +125,63 @@ export default function TeacherLogin() {
               </div>
               <h2 id="login-title">선생님, 어서 오세요.</h2>
               <p className="login-card__lead">
-                {googleMode
-                  ? '학교에서 등록한 Google 계정으로 로그인하면 학급을 열 수 있어요.'
-                  : '승인된 교사만 학급을 만들 수 있어요. 체험 버전에서는 로컬 교사 세션으로 바로 둘러볼 수 있습니다.'}
+                관리자가 등록한 Google 계정으로 로그인하면 학급을 열 수 있어요.
               </p>
               <div className="demo-login-note">
                 <Icon name="info" size={17} />
                 <p>
-                  {googleMode ? (
-                    <>
-                      <strong>Google 로그인 + 교사 Allowlist</strong>로 보호되고
-                      있어요. 허용 목록에 없는 계정은 교사 화면에 들어갈 수
-                      없습니다.
-                    </>
-                  ) : (
-                    <>
-                      지금은 이 브라우저에만 교사 세션이 저장됩니다. 배포
-                      환경에서는 <strong>Google 로그인 + 교사 Allowlist</strong>를
-                      사용해요.
-                    </>
-                  )}
+                  <strong>Google 로그인 + 교사 등록 명단</strong>으로 확인해요.
+                  학교 관리자가 미리 등록한 Google 이메일만 들어갈 수 있고,
+                  별도의 교사 확인 코드는 받을 필요가 없어요.
                 </p>
               </div>
-              {googleMode ? (
-                <>
-                  <Button
-                    size="lg"
-                    block
-                    pulse
-                    icon="user"
-                    disabled={busy}
-                    onClick={handleGoogleLogin}
-                  >
-                    {busy ? 'Google 로그인 확인 중…' : 'Google 계정으로 로그인'}
-                  </Button>
-                  <p className="login-card__help">
-                    학교 관리자가 교사 Allowlist에 등록한 이메일만 들어갈 수
-                    있어요. 로그인이 안 되면 본인 Google 이메일을 학교 관리자에게
-                    알려 주세요.
+              {!serverReady && (
+                <Notice tone="caution" title="서버에 연결되어 있지 않아요">
+                  <p>
+                    Google 교사 로그인은 서버 연결이 필요해요. 인터넷 연결을
+                    확인한 뒤 다시 시도해 주세요.
                   </p>
-                </>
-              ) : (
-                <>
-                  <div className="field">
-                    <label className="field__label" htmlFor="teacher-code">
-                      교사 확인 코드
-                    </label>
-                    <input
-                      id="teacher-code"
-                      className="input input--code"
-                      type="password"
-                      value={teacherCode}
-                      onChange={(event) => setTeacherCode(event.target.value)}
-                      placeholder="교사 안내에서 확인한 코드"
-                      autoComplete="current-password"
-                    />
-                    <p className="field__hint">
-                      {import.meta.env.DEV
-                        ? '체험용 코드는 LUMI-TEACHER예요. 실제 파일럿에서는 STUDIO_TEACHER_CODE를 꼭 바꿔 주세요.'
-                        : '교사 확인 코드는 학교 관리자 또는 배포 담당자에게 받아 주세요.'}
-                    </p>
-                  </div>
                   <Button
-                    size="lg"
-                    block
-                    pulse
-                    icon="user"
-                    disabled={busy}
-                    onClick={handleCodeLogin}
+                    variant="quiet"
+                    size="sm"
+                    onClick={() => window.location.reload()}
                   >
-                    교사 계정으로 입장
+                    다시 확인
                   </Button>
-                  <p className="login-card__help">
-                    체험용 교사 계정은 비밀번호 없이 열려요. 실제 학생 데이터는
-                    들어 있지 않습니다.
-                  </p>
-                </>
+                </Notice>
+              )}
+              <Button
+                size="lg"
+                block
+                pulse={serverReady}
+                icon="user"
+                disabled={busy || !serverReady}
+                onClick={handleGoogleLogin}
+              >
+                {busy ? 'Google 로그인 확인 중…' : 'Google 계정으로 로그인'}
+              </Button>
+              <p className="login-card__help">
+                로그인이 안 되면 본인 Google 이메일을 학교 관리자에게 알려
+                주세요. 등록한 뒤에는 바로 들어올 수 있어요.
+              </p>
+              <p className="login-card__help">
+                학교 관리자이신가요?{' '}
+                <Link to="/admin" className="text-link">
+                  교사 계정 등록·관리
+                </Link>
+              </p>
+              {showDevLogin && (
+                <p className="login-card__footnote login-card__footnote--dev">
+                  <Icon name="info" size={14} /> 로컬 개발 서버:
+                  <button
+                    type="button"
+                    className="text-link"
+                    disabled={busy}
+                    onClick={handleDevLogin}
+                  >
+                    개발용 체험 교사로 입장
+                  </button>
+                </p>
               )}
               <div className="login-card__divider">
                 <span>학생이신가요?</span>

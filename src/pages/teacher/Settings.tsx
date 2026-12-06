@@ -199,8 +199,8 @@ export default function TeacherSettings() {
             <p className="field__hint">
               {mode === 'server'
                 ? authMode === 'google'
-                  ? `Google 로그인과 Firestore 교사 Allowlist로 검증돼요.${appCheckEnabled ? ' App Check도 켜져 있어요.' : ''}`
-                  : '개발 서버는 교사 확인 코드로 세션을 검증해요.'
+                  ? `Google 로그인과 Firestore 교사 등록 명단으로 검증돼요.${appCheckEnabled ? ' App Check도 켜져 있어요.' : ''}`
+                  : '로컬 개발 서버에서는 개발용 체험 세션으로 확인해요.'
                 : '로컬 체험 모드에서는 이 브라우저에만 교사 세션이 유지돼요.'}
             </p>
             <Button

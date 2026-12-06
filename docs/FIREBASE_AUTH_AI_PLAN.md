@@ -1,7 +1,7 @@
 # Firebase 실배포 · Google 로그인 · 실제 AI 검증 계획
 
 - 작성일: 2026-12-01
-- 후속: 2026-12-02에 Firestore 컬렉션 분리·maxInstances 10·PWA/TTS·30명 리허설을 완료했습니다. 최신 내용은 `docs/PHASE5_SCALE_PWA_PILOT_PLAN.md`를 참고하세요.
+- 후속: 2026-12-02에 Firestore 컬렉션 분리·maxInstances 10·PWA/TTS·30명 리허설을 완료했습니다. 2026-12-06에 교사 확인 코드 입력을 화면에서 제거하고 Google 로그인 전용으로 정리했습니다. 최신 내용은 `docs/PHASE5_SCALE_PWA_PILOT_PLAN.md`를 참고하세요.
 - 대상: `experiment-design-studio` (Firebase 프로젝트 새로 생성)
 - 목표: 파일럿용 Firebase 어댑터를 실제 클라우드에 배포하고, 교사 인증을 Google 로그인 + Allowlist + App Check로 바꾸고, 실제 OpenCode 키로 AI 품질·비용·지연을 측정한다.
 
@@ -38,7 +38,7 @@
 | Firestore | Native 모드, `asia-northeast3`, `system/studio` 단일 문서 |
 | Auth | Google 제공업체, 승인 도메인 `web.app`·`firebaseapp.com`·`localhost` |
 | App Check | reCAPTCHA Enterprise 웹 키, Functions에서 서버 검증 |
-| Secret | `OPENCODE_API_KEY`, `STUDIO_TEACHER_CODE`(비상용) |
+| Secret | `OPENCODE_API_KEY` (교사 확인 코드는 로컬 개발 전용) |
 
 > `maxInstances: 1`은 파일럿 기간의 단일 문서 저장소에서 인스턴스 간 덮어쓰기를 막기 위한 설정이다. 컬렉션 분리 후 늘린다.
 
@@ -57,7 +57,7 @@ interface StudioAuthAdapter {
 }
 ```
 
-- 개발 서버: 어댑터 없음 → 기존 교사 확인 코드, App Check 없음.
+- 개발 서버: 어댑터 없음 → 로컬 개발용 교사 세션(화면 비노출), App Check 없음.
 - Firebase Functions: `teacherMode: 'google'`, `appCheck: true`.
 - `/health`와 `/bootstrap` 응답에 `auth: { teacherMode, appCheck }`를 포함해 클라이언트가 로그인 UI를 고른다.
 
@@ -91,7 +91,7 @@ interface StudioAuthAdapter {
 - `src/lib/firebase.ts`: Firebase App·Auth·App Check 초기화, Google 로그인/로그아웃, ID 토큰·App Check 토큰 발급.
 - `src/lib/api.ts`: 모든 요청에 Bearer ID 토큰과 App Check 헤더 자동 첨부, `/teacher/session` 추가, `/health` 응답 타입 확장.
 - `src/context/StudioContext.tsx`: `authMode` 상태, Google 교사 로그인, 새로고침 후 세션 복원, 로그아웃 시 Firebase signOut.
-- `src/pages/TeacherLogin.tsx`: `authMode === 'google'`이면 Google 로그인 버튼과 Allowlist 안내, 아니면 기존 코드 입력.
+- `src/pages/TeacherLogin.tsx`: Google 로그인 버튼과 교사 등록 명단 안내. 교사 확인 코드 입력은 화면에서 제거.
 - Firebase 웹 설정과 reCAPTCHA 사이트 키는 공개 값이므로 기본값을 코드에 두고 `VITE_*` 환경 변수로 덮어쓸 수 있게 한다.
 
 ## 6. AI 품질·비용·지연 검증

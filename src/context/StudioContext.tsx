@@ -104,7 +104,7 @@ interface StudioContextValue {
   refresh: () => Promise<void>;
   joinClass: (code: string, name: string) => Promise<ApplyResult>;
   leaveClass: () => void;
-  loginTeacher: (code: string) => Promise<ApplyResult>;
+  loginDevTeacher: () => Promise<ApplyResult>;
   loginTeacherWithGoogle: () => Promise<ApplyResult>;
   logoutTeacher: () => void;
   getTemplate: (templateId: string) => ExperimentTemplate | undefined;
@@ -217,7 +217,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [serverAi, setServerAi] = useState<AiStatus | null>(null);
   const [isMaster, setIsMaster] = useState(false);
-  const [authMode, setAuthMode] = useState<StudioAuthStatus['teacherMode']>('code');
+  const [authMode, setAuthMode] = useState<StudioAuthStatus['teacherMode']>(
+    import.meta.env.DEV ? 'code' : 'google',
+  );
   const [appCheckEnabled, setAppCheckEnabled] = useState(false);
   const [allowReset, setAllowReset] = useState(true);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -482,23 +484,33 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, student: null }));
   }, [mode, refresh]);
 
-  const loginTeacher = useCallback(async (code: string): Promise<ApplyResult> => {
+  /**
+   * Local development only. The deployed app uses Google login and the
+   * admin-managed teacher allowlist, so no teacher code is shown to users.
+   */
+  const loginDevTeacher = useCallback(async (): Promise<ApplyResult> => {
+    if (!import.meta.env.DEV) {
+      return {
+        ok: false,
+        message: '개발용 교사 입장은 개발 환경에서만 사용할 수 있어요.',
+      };
+    }
+    if (authMode === 'google') {
+      return { ok: false, message: '이 서버는 Google 교사 로그인을 사용해요.' };
+    }
     if (mode === 'server') {
       try {
-        await api.teacherLogin(code);
+        await api.teacherLogin('LUMI-TEACHER');
         setIsMaster(false);
         setState((prev) => ({ ...prev, teacher: true }));
         await refresh();
-        return { ok: true, message: '교사 모드로 들어왔어요.' };
+        return { ok: true, message: '개발용 교사 세션으로 들어왔어요.' };
       } catch (error) {
         return {
           ok: false,
-          message: messageFor(error, '교사 화면에 들어가지 못했어요.'),
+          message: messageFor(error, '개발용 교사 화면에 들어가지 못했어요.'),
         };
       }
-    }
-    if (code.trim() !== 'LUMI-TEACHER') {
-      return { ok: false, message: '교사 확인 코드를 다시 확인해 주세요.' };
     }
     setIsMaster(false);
     setState((prev) => ({ ...prev, teacher: true }));
@@ -509,7 +521,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       detail: '체험 교사가 교사 화면에 들어왔어요.',
     });
     return { ok: true, message: '교사 모드로 들어왔어요.' };
-  }, [logLocalAudit, mode, refresh]);
+  }, [authMode, logLocalAudit, mode, refresh]);
 
   const loginTeacherWithGoogle = useCallback(async (): Promise<ApplyResult> => {
     try {
@@ -1376,7 +1388,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     refresh,
     joinClass,
     leaveClass,
-    loginTeacher,
+    loginDevTeacher,
     loginTeacherWithGoogle,
     logoutTeacher,
     getTemplate,

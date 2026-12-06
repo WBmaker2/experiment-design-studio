@@ -173,14 +173,7 @@ export default function App() {
           }
         />
 
-        <Route
-          path="/admin"
-          element={
-            <RequireTeacher>
-              <AdminTeachers />
-            </RequireTeacher>
-          }
-        />
+        <Route path="/admin" element={<AdminTeachers />} />
         <Route
           path="/teacher"
           element={
