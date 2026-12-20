@@ -148,6 +148,7 @@ const StudioContext = createContext<StudioContextValue | null>(null);
 const LOCAL_AI_STATUS: AiStatus = {
   mode: 'local',
   configured: false,
+  provider: 'rules',
   model: 'lumi-rules',
   promptVersion: 'lumi-rules-v1',
   message: '브라우저 규칙과 채점표로 동작하는 체험 멘토예요.',

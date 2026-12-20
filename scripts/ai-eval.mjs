@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * 실제 OpenCode 키로 AI 품질·비용·지연을 측정한다.
+ * 교사 BYOK Gemini 3.5 Flash Lite 키로 AI 품질·비용·지연을 측정한다.
  *
  * 사전 조건:
- *   .env.local에 OPENCODE_API_KEY가 있고 OPENCODE_MOCK=0
  *   npm run dev (http://localhost:5173)
+ *   실제 측정: GEMINI_API_KEY=... 환경 변수
+ *   연결 흐름만 검증: AI_MOCK=1로 개발 서버 실행
  *
  * 실행:
- *   node scripts/ai-eval.mjs
- *   node scripts/ai-eval.mjs --base http://localhost:5173 --out docs/AI_EVAL_RESULTS.md
+ *   GEMINI_API_KEY=... node scripts/ai-eval.mjs
+ *   AI_MOCK=1 npm run dev  (다른 터미널)
+ *   node scripts/ai-eval.mjs --out docs/AI_EVAL_RESULTS.md
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -31,20 +33,26 @@ const TEMPLATE_IDS = [
   'paper-bridge',
 ];
 const PRICE = {
-  inputPerMillion: 0.15,
-  outputPerMillion: 0.6,
-  cacheReadPerMillion: 0.003,
+  inputPerMillion: 0.3,
+  outputPerMillion: 2.5,
+  cacheReadPerMillion: 0.03,
 };
 
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || argValue('--api-key', '');
+const TEACHER_CODE = process.env.STUDIO_TEACHER_CODE || 'LUMI-TEACHER';
+
 let studentToken = '';
+let teacherToken = '';
+let connectedKey = false;
 
 async function api(pathname, options = {}) {
   const headers = { Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-  if (studentToken) headers['x-student-token'] = studentToken;
+  if (studentToken && !options.teacher) headers['x-student-token'] = studentToken;
+  if (teacherToken) headers['x-teacher-token'] = teacherToken;
   const startedAt = performance.now();
   const response = await fetch(`${BASE}/api${pathname}`, {
-    method: options.body !== undefined ? 'POST' : 'GET',
+    method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
@@ -92,12 +100,24 @@ function percentile(values, p) {
 
 async function main() {
   const health = await api('/health');
-  if (health.data.ai?.mode !== 'live') {
+  const mock = health.data.ai?.mode === 'mock';
+  if (!mock && !GEMINI_API_KEY) {
     throw new Error(
-      `AI 모드가 live가 아니에요 (${health.data.ai?.mode}). .env.local의 OPENCODE_API_KEY와 OPENCODE_MOCK=0을 확인하세요.`,
+      'GEMINI_API_KEY 환경 변수가 필요해요. 연결 흐름만 검증하려면 AI_MOCK=1로 개발 서버를 실행하세요.',
     );
   }
   await api('/reset', { body: {} });
+
+  if (!mock) {
+    const login = await api('/teacherLogin', { body: { code: TEACHER_CODE } });
+    teacherToken = login.data.token;
+    await api('/teacher/ai-key', { method: 'DELETE', body: {} }).catch(() => {});
+    await api('/teacher/ai-key', {
+      body: { apiKey: GEMINI_API_KEY, classroomIds: ['LUMI-5-2'] },
+    });
+    connectedKey = true;
+  }
+
   const joined = await api('/joinClass', {
     body: { code: 'LUMI-5-2', name: 'AI평가' },
   });
@@ -163,16 +183,9 @@ async function main() {
   const outputTokens = usageRows.reduce((sum, row) => sum + (row.outputTokens ?? 0), 0);
   const calls = usageRows.reduce((sum, row) => sum + (row.calls ?? 0), 0);
   const reportedListCost = usageRows.reduce((sum, row) => sum + (row.listCostUsd ?? 0), 0);
-  const reportedAllowance = usageRows.reduce((sum, row) => sum + (row.allowanceUsd ?? 0), 0);
   const now = new Date();
-  const utcHour = now.getUTCHours();
-  const weekday = now.getUTCDay() >= 1 && now.getUTCDay() <= 5;
-  const peak =
-    weekday &&
-    ((utcHour >= 1 && utcHour < 4) || (utcHour >= 6 && utcHour < 10));
-  const multiplier = peak ? 2 : 1;
-  const inputCost = (inputTokens / 1_000_000) * PRICE.inputPerMillion * multiplier;
-  const outputCost = (outputTokens / 1_000_000) * PRICE.outputPerMillion * multiplier;
+  const inputCost = (inputTokens / 1_000_000) * PRICE.inputPerMillion;
+  const outputCost = (outputTokens / 1_000_000) * PRICE.outputPerMillion;
   const totalCost = reportedListCost > 0 ? reportedListCost : inputCost + outputCost;
 
   const latencies = reviews.map((item) => item.latencyMs);
@@ -193,10 +206,11 @@ async function main() {
     quality.scoresStable;
 
   const lines = [];
-  lines.push('# 실제 OpenCode AI 검증 결과');
+  lines.push('# Gemini 3.5 Flash Lite BYOK 검증 결과');
   lines.push('');
   lines.push(`- 실행 시각: ${now.toISOString()}`);
   lines.push(`- 대상: ${BASE}`);
+  lines.push(`- 모드: ${mock ? 'mock' : '교사 BYOK'}`);
   lines.push(`- 모델: ${health.data.ai.model}`);
   lines.push(`- 프롬프트: ${health.data.ai.promptVersion}`);
   lines.push(`- 호출: ${calls}회 (설계 검토 ${reviews.length}, 분석 1, 힌트 1)`);
@@ -226,10 +240,8 @@ async function main() {
   lines.push(`- 입력 토큰: ${inputTokens.toLocaleString('ko-KR')}`);
   lines.push(`- 출력 토큰: ${outputTokens.toLocaleString('ko-KR')}`);
   lines.push(`- 단가: 입력 $${PRICE.inputPerMillion}/1M, 출력 $${PRICE.outputPerMillion}/1M`);
-  lines.push(`- 시간대 배수: ×${multiplier} (${peak ? '피크' : '일반'})`);
   if (reportedListCost > 0) {
-    lines.push(`- OpenCode 응답 기준 목록 비용: ${usd(reportedListCost)}`);
-    lines.push(`- Go 구독 allowance 차감: ${usd(reportedAllowance)}`);
+    lines.push(`- Gemini API 추정 비용(목록 가격): ${usd(reportedListCost)}`);
   }
   lines.push(`- 이번 평가 비용: ${usd(totalCost)}`);
   lines.push(`- 학생 1명 1회 설계 검토 평균: ${usd(totalCost / Math.max(1, reviews.length))}`);
@@ -256,6 +268,10 @@ async function main() {
 
   await fs.mkdir(path.dirname(OUT), { recursive: true });
   await fs.writeFile(OUT, `${lines.join('\n')}\n`, 'utf8');
+  if (connectedKey && teacherToken) {
+    await api('/teacher/ai-key', { method: 'DELETE', body: {} }).catch(() => {});
+    connectedKey = false;
+  }
   console.log(`\n결과 저장: ${OUT}`);
   console.log(`판정: ${passed ? '통과' : '확인 필요'}, 비용 ${usd(totalCost)}, p95 ${ms(percentile(latencies, 95))}`);
   if (!passed) process.exitCode = 1;

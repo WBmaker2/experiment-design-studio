@@ -5,6 +5,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { CLASSROOMS } from './generated/src/data/studio';
+import { configureAiKeyStore } from './generated/server/aiKeys';
 import {
   bearerToken,
   configureAuth,
@@ -14,6 +15,7 @@ import {
 } from './generated/server/auth';
 import { configureStorage } from './generated/server/store';
 import { handleStudioApi } from './generated/server/studioApi';
+import { createFirestoreAiKeyStore } from './firestoreAiKeys';
 import { createFirestoreStorage } from './firestoreStore';
 
 // Pilot deployment revision: 2026-12-01 (clean seed, Google auth, App Check).
@@ -241,7 +243,9 @@ configureAuth({
  * client security rules because the browser never talks to Firestore directly.
  */
 configureStorage(createFirestoreStorage(firestore));
+configureAiKeyStore(createFirestoreAiKeyStore(firestore));
 console.log('[studio-api] Firestore collection storage enabled');
+console.log('[studio-api] BYOK Gemini API key vault enabled');
 
 export const studioApi = onRequest(
   {
@@ -249,7 +253,7 @@ export const studioApi = onRequest(
     timeoutSeconds: 120,
     memory: '512MiB',
     maxInstances: 10,
-    secrets: ['OPENCODE_API_KEY'],
+    secrets: ['STUDIO_AI_KEY_ENCRYPTION_KEY'],
   },
   async (req, res) => {
     await handleStudioApi(req, res);

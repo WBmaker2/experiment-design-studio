@@ -195,14 +195,11 @@ describe('pilot metrics', () => {
 });
 
 describe('AI proxy contract with mock mode', () => {
-  const originalMock = process.env.OPENCODE_MOCK;
-  const originalKey = process.env.OPENCODE_API_KEY;
+  const originalMock = process.env.AI_MOCK;
 
   afterEach(() => {
-    if (originalMock === undefined) delete process.env.OPENCODE_MOCK;
-    else process.env.OPENCODE_MOCK = originalMock;
-    if (originalKey === undefined) delete process.env.OPENCODE_API_KEY;
-    else process.env.OPENCODE_API_KEY = originalKey;
+    if (originalMock === undefined) delete process.env.AI_MOCK;
+    else process.env.AI_MOCK = originalMock;
   });
 
   it('parses fenced JSON and sanitizes personal information', () => {
@@ -215,8 +212,7 @@ describe('AI proxy contract with mock mode', () => {
   });
 
   it('returns only existing issue ids and does not change rule scores', async () => {
-    process.env.OPENCODE_MOCK = '1';
-    delete process.env.OPENCODE_API_KEY;
+    process.env.AI_MOCK = '1';
     const template = BUILTIN_TEMPLATES[0];
     const design = createExampleDesign(template);
     design.hypothesis.becauseClause = '';

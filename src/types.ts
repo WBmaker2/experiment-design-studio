@@ -229,6 +229,8 @@ export interface AuditLog {
     | 'admin_teacher_added'
     | 'admin_teacher_updated'
     | 'admin_teacher_deleted'
+    | 'ai_key_connected'
+    | 'ai_key_disconnected'
     | 'data_reset';
   actorRole: 'student' | 'teacher' | 'server';
   actorUid: string;

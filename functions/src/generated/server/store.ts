@@ -32,8 +32,11 @@ export interface AiUsageRecord {
   calls: number;
   inputTokens?: number;
   outputTokens?: number;
+  thoughtTokens?: number;
   listCostUsd?: number;
   allowanceUsd?: number;
+  provider?: 'gemini';
+  classroomId?: string;
   createdAt: string;
 }
 
@@ -201,8 +204,11 @@ export function recordAiUsage(
     existing.calls += entry.calls;
     existing.inputTokens = (existing.inputTokens ?? 0) + (entry.inputTokens ?? 0);
     existing.outputTokens = (existing.outputTokens ?? 0) + (entry.outputTokens ?? 0);
+    existing.thoughtTokens = (existing.thoughtTokens ?? 0) + (entry.thoughtTokens ?? 0);
     existing.listCostUsd = (existing.listCostUsd ?? 0) + (entry.listCostUsd ?? 0);
     existing.allowanceUsd = (existing.allowanceUsd ?? 0) + (entry.allowanceUsd ?? 0);
+    existing.provider = entry.provider ?? existing.provider;
+    existing.classroomId = entry.classroomId ?? existing.classroomId;
     return;
   }
   db.aiUsage.unshift({

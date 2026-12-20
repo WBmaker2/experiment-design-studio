@@ -14809,3 +14809,127 @@ body,
     justify-content: flex-start;
   }
 }
+
+/* 교사 BYOK: Gemini API 키 연결 */
+.ai-key-box {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0 4px;
+  padding: 14px;
+  border: 1px solid rgba(31, 42, 36, 0.12);
+  border-radius: 12px;
+  background: var(--paper-3);
+}
+
+.ai-key-status {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--teal-tint);
+  color: var(--teal-deep);
+}
+
+.ai-key-status > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ai-key-status strong {
+  font-size: 0.84rem;
+}
+
+.ai-key-status span {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ai-key-fields {
+  display: grid;
+  gap: 14px;
+}
+
+.ai-key-fields .field {
+  margin: 0;
+}
+
+.ai-key-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ai-key-input-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-key-classes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ai-key-classes legend {
+  width: 100%;
+  margin-bottom: 4px;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.ai-key-class {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid rgba(31, 42, 36, 0.14);
+  border-radius: 9px;
+  background: var(--paper);
+  cursor: pointer;
+  font-size: 0.76rem;
+}
+
+.ai-key-class:has(input:checked) {
+  border-color: var(--teal);
+  background: var(--teal-tint);
+}
+
+.ai-key-class input {
+  accent-color: var(--teal);
+}
+
+.ai-key-class span {
+  display: grid;
+  line-height: 1.25;
+}
+
+.ai-key-class small {
+  color: var(--ink-soft);
+  font-size: 0.62rem;
+}
+
+.ai-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .ai-key-status {
+    flex-direction: column;
+  }
+
+  .ai-key-input-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

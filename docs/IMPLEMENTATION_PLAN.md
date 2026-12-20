@@ -227,3 +227,17 @@
 - 마스터가 아닌 계정은 `403 ADMIN_ONLY`
 - 감사 로그: `admin_teacher_added`, `admin_teacher_updated`, `admin_teacher_deleted`
 - 테스트 34개 통과
+
+## 교사 BYOK Gemini 전환 (2026-12-20)
+
+- 사이트 공용 OpenCode DeepSeek 키 제거
+- AI 모델을 `gemini-3.5-flash-lite`로 교체
+- 교사가 설정에서 Gemini API 키를 연결하고 학급을 지정
+- 학생 AI 호출은 해당 학급에 연결된 교사 키를 Functions에서만 사용
+- 키가 없거나 오류가 나면 규칙 기반 루미로 폴백
+- 학급별 하루 AI 호출 상한(기본 300) 추가
+- Gemini 키 연결·해제 감사 로그 추가
+- 키 원문은 클라이언트·응답·감사 로그에 남기지 않음
+- 실제 Gemini 키 9회 호출: 품질 통과, 설계 검토 p95 1.1초, 30명 1회 약 $0.029
+- 테스트 39개 통과
+- 상세 계획: `docs/BYOK_GEMINI_PLAN.md`

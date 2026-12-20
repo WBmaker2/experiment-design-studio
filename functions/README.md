@@ -12,13 +12,14 @@
 | Hosting | <https://experiment-design-studio.web.app> |
 | Function | `studioApi` (512MiB, 120초, maxInstances 10) |
 | Firestore | Native, 엔티티별 컬렉션, `system/teacherAllowlist`, `system/masterUsers` |
-| Secret | `OPENCODE_API_KEY` |
+| Secret | `STUDIO_AI_KEY_ENCRYPTION_KEY` |
 
 ## 동작 방식
 
 - 브라우저는 `/api/**`만 호출합니다. Hosting rewrite가 `studioApi`로 보냅니다.
 - Functions는 Admin SDK로 Firestore 컬렉션을 읽고 씁니다.
   - `students`, `teachers`, `tokens`, `designSessions`, `templates`, `assignments`, `auditLogs`, `aiUsage`, `config/studio`
+  - `aiKeys`, `classroomAiKeys`는 교사 Gemini BYOK 키와 학급 연결을 보관합니다.
   - `system/teacherAllowlist`는 교사 인증 기준, `system/masterUsers`는 마스터 관리자 기준으로 따로 둡니다.
   - 마스터는 Google 로그인 후 `/admin`에서 교사 허용 목록을 추가·수정·삭제할 수 있습니다.
 - 저장은 직전 스냅샷과 비교해 **바뀐 문서만** batch로 씁니다. 다른 인스턴스가 만든 문서는 삭제하지 않습니다.
@@ -27,7 +28,9 @@
 - Functions가 ID 토큰을 검증하고, `system/teacherAllowlist.emails`에 있는 이메일만 허용합니다.
 - 교사 확인 코드는 로컬 개발 서버 전용입니다. Functions는 Google 모드로만 동작하며 확인 코드 로그인을 거부합니다.
 - App Check는 `/api/health`를 제외한 모든 요청에서 `x-firebase-appcheck` 토큰을 검증합니다.
-- AI 키는 Secret Manager에서만 런타임으로 주입됩니다.
+- AI는 교사 BYOK입니다. 교사가 설정에서 연결한 Gemini 3.5 Flash Lite 키를 Functions가 검증·암호화해 보관하고, 지정된 학급 학생의 AI 호출에만 사용합니다.
+- 키 원문은 API 응답·감사 로그·클라이언트에 내려가지 않습니다. 연결을 해제하면 키와 학급 연결을 삭제합니다.
+- 사이트 공용 OpenCode/Gemini API 키는 없습니다. `AI_MOCK=1`일 때만 고정 응답으로 검증합니다.
 - `functions/src/generated/`는 `npm run sync:functions`가 만드는 파일이므로 직접 수정하지 않습니다.
 
 ## 최초 배포
@@ -36,7 +39,7 @@
 firebase login
 firebase use experiment-design-studio
 
-firebase functions:secrets:set OPENCODE_API_KEY
+firebase functions:secrets:set STUDIO_AI_KEY_ENCRYPTION_KEY
 
 npm run build:functions
 npm run build
@@ -79,7 +82,7 @@ Functions 코드가 시작할 때 다음을 설정합니다.
 - `STUDIO_GOOGLE_AUTH=1` — 확인 코드 로그인 대신 Google 로그인 사용
 - `STUDIO_ALLOW_RESET=0` — 배포 환경에서 전체 초기화 차단
 
-AI 프록시 기본값은 `https://opencode.ai/inference/go/openai`이며, `OPENCODE_API_KEY`만 Secret으로 주입합니다.
+AI 모델 기본값은 `gemini-3.5-flash-lite`입니다. 교사가 연결한 Gemini API 키는 Functions가 검증한 뒤 암호화해 보관하고, 사이트 공용 AI 키는 사용하지 않습니다. `AI_MOCK=1`은 고정 응답 검증용입니다.
 
 ## 배포 후 확인
 

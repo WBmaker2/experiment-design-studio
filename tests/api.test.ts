@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   configureAuth,
   StudioAuthError,
@@ -9,6 +9,13 @@ import {
 } from '../server/auth';
 import { configureStorage, type StudioDatabase } from '../server/store';
 import { handleStudioApi } from '../server/studioApi';
+import {
+  configureAiKeyStore,
+  createLocalAiKeyStore,
+  type AiKeyConnection,
+  type AiKeyStatus,
+  type AiKeyStore,
+} from '../server/aiKeys';
 
 class FakeResponse {
   statusCode = 200;
@@ -316,5 +323,146 @@ describe('Master teacher-allowlist admin API', () => {
     });
     expect(response.statusCode).toBe(409);
     expect(response.json().error.code).toBe('TEACHER_EXISTS');
+  });
+});
+
+describe('Teacher BYOK Gemini key API', () => {
+  const originalMock = process.env.AI_MOCK;
+
+  function memoryStore() {
+    let records = new Map<
+      string,
+      {
+        email: string;
+        apiKey: string;
+        classroomIds: string[];
+        createdAt: string;
+        updatedAt: string;
+      }
+    >();
+    const bindings = new Map<string, string>();
+    const toStatus = (uid: string, record: NonNullable<ReturnType<typeof records.get>>): AiKeyStatus => ({
+      connected: true,
+      provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+      last4: record.apiKey.slice(-4),
+      classrooms: record.classroomIds,
+      ownerEmail: record.email,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+    });
+    const store: AiKeyStore = {
+      async getTeacherStatus(uid) {
+        const record = records.get(uid);
+        return record ? toStatus(uid, record) : null;
+      },
+      async saveTeacherKey(input) {
+        for (const classroomId of input.classroomIds) {
+          const owner = bindings.get(classroomId);
+          if (owner && owner !== input.uid) {
+            throw new Error('conflict');
+          }
+        }
+        const now = new Date().toISOString();
+        const record = {
+          email: input.email,
+          apiKey: input.apiKey,
+          classroomIds: input.classroomIds,
+          createdAt: records.get(input.uid)?.createdAt ?? now,
+          updatedAt: now,
+        };
+        for (const [classroomId, owner] of bindings) {
+          if (owner === input.uid && !input.classroomIds.includes(classroomId)) {
+            bindings.delete(classroomId);
+          }
+        }
+        for (const classroomId of input.classroomIds) bindings.set(classroomId, input.uid);
+        records.set(input.uid, record);
+        return toStatus(input.uid, record);
+      },
+      async deleteTeacherKey(uid) {
+        records.delete(uid);
+        for (const [classroomId, owner] of bindings) {
+          if (owner === uid) bindings.delete(classroomId);
+        }
+      },
+      async getClassroomStatus(classroomId) {
+        const owner = bindings.get(classroomId);
+        const record = owner ? records.get(owner) : undefined;
+        return owner && record ? toStatus(owner, record) : null;
+      },
+      async resolveClassroomKey(classroomId) {
+        const owner = bindings.get(classroomId);
+        const record = owner ? records.get(owner) : undefined;
+        if (!owner || !record) return null;
+        const status = toStatus(owner, record);
+        return { ...status, apiKey: record.apiKey, ownerUid: owner, ownerEmail: record.email } as AiKeyConnection;
+      },
+    };
+    return { store, records };
+  }
+
+  beforeEach(() => {
+    process.env.AI_MOCK = '1';
+    configureAiKeyStore(memoryStore().store);
+  });
+
+  afterEach(() => {
+    if (originalMock === undefined) delete process.env.AI_MOCK;
+    else process.env.AI_MOCK = originalMock;
+    configureAiKeyStore(createLocalAiKeyStore());
+  });
+
+  it('connects, reports, and disconnects a classroom Gemini key', async () => {
+    const login = await call({
+      method: 'POST',
+      url: '/api/teacherLogin',
+      body: { code: 'LUMI-TEACHER' },
+    });
+    expect(login.statusCode).toBe(200);
+    const headers = { 'x-teacher-token': login.json().token };
+
+    const initial = await call({ url: '/api/teacher/ai-key', headers });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json().key.connected).toBe(false);
+
+    const connected = await call({
+      method: 'POST',
+      url: '/api/teacher/ai-key',
+      headers,
+      body: { apiKey: 'mock-gemini-key-123456', classroomIds: ['LUMI-5-2'] },
+    });
+    expect(connected.statusCode).toBe(200);
+    expect(connected.json().key.connected).toBe(true);
+    expect(connected.json().key.last4).toBe('3456');
+    expect(connected.json().key.classrooms).toEqual(['LUMI-5-2']);
+    expect(connected.json().availableClassrooms).toHaveLength(3);
+    expect(connected.json().dailyLimit).toBeGreaterThanOrEqual(30);
+
+    const removed = await call({
+      method: 'DELETE',
+      url: '/api/teacher/ai-key',
+      headers,
+      body: {},
+    });
+    expect(removed.statusCode).toBe(200);
+    const after = await call({ url: '/api/teacher/ai-key', headers });
+    expect(after.json().key.connected).toBe(false);
+  });
+
+  it('rejects a key connection without a classroom', async () => {
+    const login = await call({
+      method: 'POST',
+      url: '/api/teacherLogin',
+      body: { code: 'LUMI-TEACHER' },
+    });
+    const connected = await call({
+      method: 'POST',
+      url: '/api/teacher/ai-key',
+      headers: { 'x-teacher-token': login.json().token },
+      body: { apiKey: 'mock-gemini-key-123456', classroomIds: [] },
+    });
+    expect(connected.statusCode).toBe(400);
+    expect(connected.json().error.code).toBe('CLASSROOM_REQUIRED');
   });
 });

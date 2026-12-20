@@ -18,7 +18,7 @@ async function main() {
   await fs.mkdir(serverTarget, { recursive: true });
   await fs.mkdir(srcTarget, { recursive: true });
 
-  for (const file of ['auth.ts', 'store.ts', 'ai.ts', 'prompts.ts', 'studioApi.ts']) {
+  for (const file of ['auth.ts', 'aiKeys.ts', 'store.ts', 'ai.ts', 'prompts.ts', 'studioApi.ts']) {
     await copy(path.join(root, 'server', file), path.join(serverTarget, file));
   }
 

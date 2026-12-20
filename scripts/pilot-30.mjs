@@ -4,10 +4,11 @@
  *
  * 사전 조건:
  *   npm run dev (로컬 API, STUDIO_ALLOW_RESET=1)
- *   .env.local에 실제 OPENCODE_API_KEY가 있으면 AI 표본도 실제 호출한다.
+ *   실제 측정: GEMINI_API_KEY=... 환경 변수 (교사 BYOK로 연결)
+ *   연결 흐름만 검증: AI_MOCK=1로 개발 서버 실행
  *
  * 실행:
- *   node scripts/pilot-30.mjs
+ *   GEMINI_API_KEY=... node scripts/pilot-30.mjs
  *   node scripts/pilot-30.mjs --students 30 --ai-sample 6
  */
 import fs from 'node:fs/promises';
@@ -20,6 +21,7 @@ function argValue(name, fallback) {
 }
 
 const BASE = argValue('--base', 'http://localhost:5173').replace(/\/$/, '');
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || argValue('--api-key', '');
 const STUDENTS = Number(argValue('--students', '30'));
 const AI_SAMPLE = Math.min(STUDENTS, Number(argValue('--ai-sample', '6')));
 const OUT = argValue('--out', 'docs/PILOT_REHEARSAL_RESULTS.md');
@@ -62,7 +64,7 @@ async function call(pathname, options = {}) {
   let response;
   try {
     response = await fetch(`${BASE}/api${pathname}`, {
-      method: options.body !== undefined ? 'POST' : 'GET',
+      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
@@ -119,6 +121,19 @@ async function main() {
   const reset = await call('/reset', { body: {} });
   if (reset.status !== 200) {
     throw new Error(`초기화 실패: ${reset.data?.error?.message ?? reset.status}`);
+  }
+
+  if (GEMINI_API_KEY && health.data.ai?.mode !== 'mock') {
+    const keyLogin = await call('/teacherLogin', { body: { code: 'LUMI-TEACHER' } });
+    teacherToken = keyLogin.data.token;
+    await call('/teacher/ai-key', { method: 'DELETE', body: {}, teacher: teacherToken });
+    const connected = await call('/teacher/ai-key', {
+      body: { apiKey: GEMINI_API_KEY, classroomIds: ['LUMI-5-2'] },
+      teacher: teacherToken,
+    });
+    if (connected.status !== 200) {
+      throw new Error(`Gemini 키 연결 실패: ${connected.data?.error?.message ?? connected.status}`);
+    }
   }
 
   const students = Array.from({ length: STUDENTS }, (_, index) => ({
@@ -231,9 +246,13 @@ async function main() {
   }
   const inputTokens = usageRows.reduce((sum, row) => sum + (row.inputTokens ?? 0), 0);
   const outputTokens = usageRows.reduce((sum, row) => sum + (row.outputTokens ?? 0), 0);
+  const thoughtTokens = usageRows.reduce((sum, row) => sum + (row.thoughtTokens ?? 0), 0);
   const calls = usageRows.reduce((sum, row) => sum + (row.calls ?? 0), 0);
   const listCost = usageRows.reduce((sum, row) => sum + (row.listCostUsd ?? 0), 0);
-  const allowance = usageRows.reduce((sum, row) => sum + (row.allowanceUsd ?? 0), 0);
+
+  if (GEMINI_API_KEY && health.data.ai?.mode !== 'mock' && teacherToken) {
+    await call('/teacher/ai-key', { method: 'DELETE', body: {}, teacher: teacherToken });
+  }
 
   const checks = {
     joined: students.every((student) => Boolean(student.token)),
@@ -291,7 +310,15 @@ async function main() {
   lines.push(`- 대상: ${BASE}`);
   lines.push(`- 학생: ${STUDENTS}명 (5학년 2반)`);
   lines.push(`- 전체 흐름 표본: ${AI_SAMPLE}명`);
-  lines.push(`- AI 모드: ${health.data.ai?.mode ?? 'unknown'}`);
+  lines.push(
+    `- AI 모드: ${
+      health.data.ai?.mode === 'mock'
+        ? 'mock'
+        : GEMINI_API_KEY
+          ? '교사 BYOK (Gemini 3.5 Flash Lite)'
+          : '규칙 기반'
+    }`,
+  );
   lines.push(`- 판정: **${passed ? '통과' : '확인 필요'}**`);
   lines.push('');
   lines.push('## 확인 결과');
@@ -320,15 +347,15 @@ async function main() {
   lines.push(`- 호출: ${calls}회`);
   lines.push(`- 입력 토큰: ${inputTokens.toLocaleString('ko-KR')}`);
   lines.push(`- 출력 토큰: ${outputTokens.toLocaleString('ko-KR')}`);
-  lines.push(`- 목록 비용: $${listCost.toFixed(6)}`);
-  lines.push(`- Go allowance: $${allowance.toFixed(6)}`);
+  if (thoughtTokens) lines.push(`- Thinking 토큰: ${thoughtTokens.toLocaleString('ko-KR')}`);
+  lines.push(`- 추정 API 비용(목록 가격): $${listCost.toFixed(6)}`);
   lines.push('');
   lines.push('## 해석');
   lines.push('');
   lines.push('- 이 결과는 **기술 리허설**입니다. 실제 5~6학년 학생 30명 수업은 아닙니다.');
   lines.push('- 로컬 Vite API(JSON 저장소)에서 서버 로직·동시 입장·세션 소유권·교사 지표를 검증했습니다.');
   lines.push('- 배포 환경의 Firestore 컬렉션 분리는 별도로 Firebase 배포 후 확인합니다.');
-  lines.push('- AI 표본은 실제 OpenCode 키를 사용했습니다. 호출 수와 비용은 위 표와 같습니다.');
+  lines.push('- AI 표본은 교사 BYOK Gemini 키 또는 AI_MOCK으로 실행했습니다. 호출 수와 비용은 위 표와 같습니다.');
   lines.push('');
   lines.push('> 자동 생성 문서입니다. `node scripts/pilot-30.mjs`로 다시 실행할 수 있어요.');
 

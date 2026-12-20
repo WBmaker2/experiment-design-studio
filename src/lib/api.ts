@@ -2,6 +2,7 @@ import type {
   ActualData,
   AnalysisFeedback,
   AuditLog,
+  Classroom,
   DesignReview,
   DesignSession,
   ExperimentDesign,
@@ -20,9 +21,11 @@ const PREFERENCE_KEY = 'eds.preferences';
 export interface AiStatus {
   mode: 'live' | 'mock' | 'local';
   configured: boolean;
+  provider?: 'gemini' | 'rules';
   model: string;
   promptVersion: string;
   message: string;
+  keyLast4?: string;
 }
 
 export interface StudioAuthStatus {
@@ -54,6 +57,24 @@ export interface HealthResponse {
   auth: StudioAuthStatus;
   allowReset: boolean;
   time: string;
+}
+
+export interface TeacherAiKeyState {
+  connected: boolean;
+  provider: 'gemini';
+  model: string;
+  last4?: string;
+  classrooms: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface TeacherAiKeyResponse {
+  key: TeacherAiKeyState;
+  model: string;
+  availableClassrooms: Classroom[];
+  usageByClassroom: Record<string, number>;
+  dailyLimit: number;
 }
 
 export interface RosterEntry extends StudentProfile {
@@ -264,6 +285,22 @@ export const api = {
     profile: { uid: string; name: string; email: string };
   }> {
     return request('/teacher/session', { body: {}, appCheck: true, timeoutMs: 25_000 });
+  },
+
+  teacherAiKey(): Promise<TeacherAiKeyResponse> {
+    return request('/teacher/ai-key', { timeoutMs: 20_000 });
+  },
+
+  connectTeacherAiKey(apiKey: string, classroomIds: string[]): Promise<TeacherAiKeyResponse> {
+    return request('/teacher/ai-key', {
+      method: 'POST',
+      body: { apiKey, classroomIds },
+      timeoutMs: 30_000,
+    });
+  },
+
+  disconnectTeacherAiKey(): Promise<{ ok: boolean }> {
+    return request('/teacher/ai-key', { method: 'DELETE', body: {}, timeoutMs: 20_000 });
   },
 
   adminTeachers(): Promise<{

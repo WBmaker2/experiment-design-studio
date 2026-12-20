@@ -9,10 +9,10 @@
 | 대상 사용자 | 초등 **5~6학년 과학 우선**, 4학년은 쉬운 실험 템플릿으로 확장 |
 | 플랫폼 | 웹 (태블릿·PC 우선, 모바일 대응), PWA 선택 |
 | 프론트엔드 | React 19 + TypeScript + Vite |
-| 백엔드 | Firebase Functions v2 (Node 20, `asia-northeast3`) |
+| 백엔드 | Firebase Functions v2 (Node 22, `asia-northeast3`) |
 | 데이터 | Firebase Auth, Firestore, Hosting, App Check |
-| AI | DeepSeek V4.1 Flash (`deepseek-v4.1-flash`), OpenCode Go/Console OpenAI 호환 API |
-| API 키 관리 | Firebase Secret Manager + Functions 프록시 (클라이언트에 키 없음) |
+| AI | Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`), 교사 BYOK |
+| API 키 관리 | 교사 Gemini 키를 Functions에서 검증·암호화 보관, 학생에게 비공개 |
 | 앱 범위 | **독립 앱**. 티칭 랩·퀴즈 아레나와 직접 연동하지 않음 |
 | 프로젝트 경로(예정) | `/Volumes/ External Drive 256G/Dev2/opencode/experiment-design-studio` |
 | 상태 | 검토용. `17. 확정 사항과 남은 이슈`를 먼저 확인한다. |
@@ -863,6 +863,8 @@ interface SimulationRun {
 
 ## 10. AI 계층과 API
 
+> 2026-12-20 전환: AI 제공자를 OpenCode DeepSeek에서 **교사 BYOK Gemini 3.5 Flash Lite**로 바꿨습니다. 현재 구현과 키 관리는 `10.2`와 `docs/BYOK_GEMINI_PLAN.md`를 기준으로 합니다. 아래 10.1·10.5의 OpenCode 예시는 초기 설계 기록입니다.
+
 ### 10.1 아키텍처
 
 ```
@@ -875,85 +877,58 @@ interface SimulationRun {
 [Callable Functions]
   │ auth → role → classroom → quota → validation
   ▼
-[OpenCode API]
-  │ https://opencode.ai/inference/go/v1/chat/completions
+[Gemini API]
+  │ https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent
   ▼
-[DeepSeek V4.1 Flash]
+[Gemini 3.5 Flash Lite]
 ```
 
-- 브라우저는 OpenCode API를 직접 호출하지 않는다.
+- 브라우저는 Gemini API를 직접 호출하지 않는다. 교사가 연결한 키는 Functions가 대신 사용한다.
 - 모든 AI 요청은 Functions를 통과한다.
 - 시뮬레이션은 AI가 아니라 Functions의 결정론적 코드가 실행한다.
 
-### 10.2 API 키 관리 (Firebase Functions)
+### 10.2 API 키 관리 (교사 BYOK · Gemini)
 
 **원칙**
 
-1. `OPENCODE_API_KEY`는 **Firebase Secret Manager**에만 저장한다.
-2. `onCall`의 `secrets` 옵션으로 주입받아 `process.env.OPENCODE_API_KEY`로 읽는다.
-3. 클라이언트 번들, `VITE_*` 환경변수, HTML, 로그에 절대 넣지 않는다.
-4. 개발·운영 Firebase 프로젝트를 분리하고, 각 프로젝트에 별도 키를 둔다.
-5. 키가 유출되면 즉시 폐기하고 새 키로 교체한다.
-6. Go 구독은 원래 코딩 에이전트 트래픽용이다. 학급 파일럿은 Go 키로 가능하지만, 공개 배포는 Console 종량제 키를 권장한다. 두 경우 모두 키는 Functions 서버에만 둔다.
+1. 사이트 공용 AI 키는 두지 않는다. 교사가 설정에서 자기 Gemini API 키를 연결한다.
+2. 서버가 키를 검증한 뒤 암호화해 보관한다. 클라이언트에는 끝 4자리와 연결 상태만 보여 준다.
+3. 교사가 지정한 학급의 학생 AI 호출에만 그 키를 사용한다. 학생은 키를 보거나 입력하지 않는다.
+4. 키가 없거나 오류가 나면 규칙 기반 루미로 폴백한다.
+5. 키 원문은 API 응답·로그·감사 로그·브라우저 저장소에 남기지 않는다.
+6. Gemini 무료 등급은 입력이 Google 제품 개선에 사용될 수 있으므로 학생 데이터에는 유료 등급 키를 권장한다.
 
-**설정 명령**
+**저장**
 
-```bash
-# 운영 프로젝트
-firebase use prod
-firebase functions:secrets:set OPENCODE_API_KEY
+| 컬렉션 | 내용 |
+|---|---|
+| `aiKeys/{teacherUid}` | 암호화된 키(`ciphertext`, `iv`, `tag`), `last4`, `model`, `classroomIds`, 시각 |
+| `classroomAiKeys/{classroomId}` | `ownerUid`, `ownerEmail`, `updatedAt` |
+| `aiUsage` | `classroomId`, `provider`, `thoughtTokens`, 추정 비용 |
 
-# 개발 프로젝트
-firebase use dev
-firebase functions:secrets:set OPENCODE_API_KEY
+**API**
 
-# 에뮬레이터용 (커밋 금지)
-# functions/.secret.local
-OPENCODE_API_KEY=sk-...
-```
+- `GET /api/teacher/ai-key`: 연결 상태, 끝 4자리, 사용 학급, 학급별 오늘 호출 수
+- `POST /api/teacher/ai-key`: 키와 학급을 받아 Gemini에 최소 요청으로 검증한 뒤 저장
+- `DELETE /api/teacher/ai-key`: 키와 학급 연결 삭제
+- 마스터·교사 전용이며 App Check와 Google ID 토큰을 검증한다.
+- 같은 학급을 다른 교사가 덮어쓰려 하면 충돌로 거부한다.
 
-**Functions 선언 예시**
-
-```ts
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
-
-export const designReview = onCall(
-  {
-    region: 'asia-northeast3',
-    secrets: ['OPENCODE_API_KEY'],
-    enforceAppCheck: true,
-    timeoutSeconds: 90,
-    memory: '512MiB',
-    maxInstances: 10,
-  },
-  async (request) => {
-    if (!request.auth) {
-      throw new HttpsError('unauthenticated', '로그인이 필요해요.');
-    }
-    // ... 권한, 입력 검증, 쿼터, AI 호출
-  },
-);
-```
-
-**환경 설정 (비밀 아님)**
+**환경 설정**
 
 | 변수 | 기본값 | 설명 |
 |---|---|---|
-| `OPENCODE_BASE_URL` | `https://opencode.ai/inference/go` | Go 키용. Console 키는 `https://opencode.ai/inference` |
-| `OPENCODE_MODEL` | `deepseek-v4.1-flash` | 모델 ID |
-| `OPENCODE_USER_AGENT` | `experiment-design-studio/1.0` | Go 트래픽 식별 |
-| `AI_MONTHLY_BUDGET_USD` | `40` | 앱 자체 소프트 캡 |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | 모델 ID |
+| `STUDIO_CLASSROOM_AI_DAILY_LIMIT` | `300` | 학급 하루 AI 호출 상한 |
 | `STUDENT_DAILY_CALL_LIMIT` | `30` | 학생 1명 하루 호출 수 |
-| `TEACHER_DAILY_CALL_LIMIT` | `80` | 교사 1명 하루 호출 수 |
-| `SESSION_RETENTION_DAYS` | `30` | 설계·리포트 보존 기간 |
+| `STUDIO_AI_KEY_ENCRYPTION_KEY` | Secret Manager | 키 암호화용 32바이트 base64 |
+| `AI_MOCK` | `0` | `1`이면 고정 응답 검증 |
 
-**키 교체 절차**
+**키 교체·해제**
 
-1. OpenCode Console에서 새 키 발급
-2. `firebase functions:secrets:set OPENCODE_API_KEY`로 새 값 저장
-3. 새 버전 배포 (`firebase deploy --only functions`)
-4. 정상 동작 확인 후 이전 키 폐기
-5. `auditLogs`에 교체 기록
+1. 교사가 설정에서 새 키를 연결하면 기존 키를 덮어쓰고 학급 연결을 갱신한다.
+2. 연결 해제 시 `aiKeys`와 `classroomAiKeys`를 함께 삭제한다.
+3. 연결·해제는 감사 로그에 남기되 키 값은 남기지 않는다.
 
 ### 10.3 함수 목록
 

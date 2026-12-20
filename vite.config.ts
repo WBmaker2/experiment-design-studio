@@ -6,12 +6,13 @@ import { studioApiPlugin } from './server/vitePlugin';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const serverKeys = [
-    'OPENCODE_API_KEY',
-    'OPENCODE_BASE_URL',
-    'OPENCODE_MODEL',
-    'OPENCODE_USER_AGENT',
-    'OPENCODE_MOCK',
+    'GEMINI_MODEL',
+    'AI_USER_AGENT',
+    'AI_MOCK',
+    'STUDIO_AI_KEY_ENCRYPTION_KEY',
+    'STUDIO_CLASSROOM_AI_DAILY_LIMIT',
     'STUDIO_ALLOW_RESET',
+    'STUDIO_TEACHER_CODE',
   ];
   for (const key of serverKeys) {
     if (!process.env[key] && env[key]) process.env[key] = env[key];

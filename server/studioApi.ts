@@ -23,11 +23,15 @@ import { simulateExperiment } from '../src/lib/simulation';
 import { average, clamp, nowIso, round, uid } from '../src/lib/utils';
 import {
   aiStatus,
+  geminiModel,
   generateAnalysisNarrative,
   generateDesignNarrative,
   generateHintNarrative,
+  isAiMock,
+  validateGeminiKey,
   type AiMode,
 } from './ai';
+import { aiKeyStore, AiKeyStoreError, type AiKeyStatus } from './aiKeys';
 import { PROMPT_VERSION } from './prompts';
 import {
   appendAudit,
@@ -355,6 +359,82 @@ function aiQuotaLeft(db: StudioDatabase, uidValue: string, role: 'student' | 'te
   return Math.max(0, limit - used);
 }
 
+function classroomAiQuotaLeft(db: StudioDatabase, classroomId: string): number {
+  const today = new Date().toISOString().slice(0, 10);
+  const limit = Math.max(30, Number(process.env.STUDIO_CLASSROOM_AI_DAILY_LIMIT) || 300);
+  const used = db.aiUsage
+    .filter((item) => item.date === today && item.classroomId === classroomId)
+    .reduce((sum, item) => sum + item.calls, 0);
+  return Math.max(0, limit - used);
+}
+
+function classroomAiUsageToday(db: StudioDatabase, classroomId: string): number {
+  const today = new Date().toISOString().slice(0, 10);
+  return db.aiUsage
+    .filter((item) => item.date === today && item.classroomId === classroomId)
+    .reduce((sum, item) => sum + item.calls, 0);
+}
+
+async function aiStatusFor(
+  student: StudentProfile | null,
+  teacher: TeacherRecord | null,
+) {
+  const base = aiStatus();
+  if (base.mode === 'mock') return base;
+  try {
+    let status: AiKeyStatus | null = null;
+    if (teacher) status = await aiKeyStore().getTeacherStatus(teacher.uid);
+    else if (student) status = await aiKeyStore().getClassroomStatus(student.classroomId);
+    if (status?.connected) {
+      return {
+        ...base,
+        mode: 'live' as const,
+        configured: true,
+        keyLast4: status.last4,
+        message: teacher
+          ? '내 Gemini API 키로 루미가 동작해요.'
+          : '선생님이 연결한 Gemini API 키로 루미가 동작해요.',
+      };
+    }
+  } catch {
+    // Storage errors fall back to rules instead of breaking the app.
+  }
+  return {
+    ...base,
+    mode: 'local' as const,
+    configured: false,
+    message: student
+      ? '선생님이 Gemini API 키를 연결하면 루미가 더 자세히 설명해요.'
+      : '교사 설정에서 Gemini API 키를 연결해 주세요.',
+  };
+}
+
+function aiKeyUsageByClassroom(db: StudioDatabase) {
+  return Object.fromEntries(
+    CLASSROOMS.map((classroom) => [classroom.id, classroomAiUsageToday(db, classroom.id)]),
+  );
+}
+
+function aiKeyStatusPayload(status: AiKeyStatus | null) {
+  if (!status) {
+    return {
+      connected: false,
+      provider: 'gemini' as const,
+      model: geminiModel(),
+      classrooms: [],
+    };
+  }
+  return {
+    connected: true,
+    provider: status.provider,
+    model: status.model,
+    last4: status.last4,
+    classrooms: status.classrooms,
+    createdAt: status.createdAt,
+    updatedAt: status.updatedAt,
+  };
+}
+
 function mergeDesignNarrative(
   review: DesignReview,
   narrative: Awaited<ReturnType<typeof generateDesignNarrative>>,
@@ -404,7 +484,15 @@ function recordAi(
   actorUid: string,
   task: string,
   mode: AiMode,
-  usage?: { inputTokens?: number; outputTokens?: number; listCostUsd?: number; allowanceUsd?: number },
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    thoughtTokens?: number;
+    listCostUsd?: number;
+    allowanceUsd?: number;
+    provider?: 'gemini';
+  },
+  classroomId?: string,
 ) {
   if (mode === 'local') return;
   recordAiUsage(db, {
@@ -415,8 +503,11 @@ function recordAi(
     calls: 1,
     inputTokens: usage?.inputTokens,
     outputTokens: usage?.outputTokens,
+    thoughtTokens: usage?.thoughtTokens,
     listCostUsd: usage?.listCostUsd,
     allowanceUsd: usage?.allowanceUsd,
+    provider: usage?.provider ?? 'gemini',
+    classroomId,
   });
 }
 
@@ -465,7 +556,7 @@ async function bootstrapPayload(db: StudioDatabase, req: IncomingMessage) {
     assignments: db.assignments,
     retentionDays: db.retentionDays,
     auditLogs: teacher ? auditForClient(db) : [],
-    ai: aiStatus(),
+    ai: await aiStatusFor(student, teacher),
     auth: authStatus(),
     serverTime: nowIso(),
     allowReset: process.env.STUDIO_ALLOW_RESET !== '0',
@@ -708,6 +799,89 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
+    if (path === '/teacher/ai-key' && method === 'GET') {
+      const teacher = await requireTeacher(db, req);
+      const status = await aiKeyStore().getTeacherStatus(teacher.uid);
+      sendJson(res, 200, {
+        key: aiKeyStatusPayload(status),
+        model: geminiModel(),
+        availableClassrooms: CLASSROOMS,
+        usageByClassroom: aiKeyUsageByClassroom(db),
+        dailyLimit: Math.max(30, Number(process.env.STUDIO_CLASSROOM_AI_DAILY_LIMIT) || 300),
+      });
+      return;
+    }
+
+    if (path === '/teacher/ai-key' && method === 'POST') {
+      const teacher = await requireTeacher(db, req);
+      const body = await readJson(req);
+      const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      const classroomIds = Array.isArray(body.classroomIds)
+        ? [...new Set(body.classroomIds.filter((id): id is string => typeof id === 'string'))]
+        : [];
+      if (!classroomIds.length) {
+        throw new ApiError(400, 'CLASSROOM_REQUIRED', '이 키를 사용할 학급을 하나 이상 골라 주세요.');
+      }
+      if (classroomIds.some((id) => !CLASSROOMS.some((classroom) => classroom.id === id))) {
+        throw new ApiError(400, 'INVALID_CLASS', '학급 정보를 확인해 주세요.');
+      }
+      const validation = await validateGeminiKey(apiKey);
+      if (!validation.ok) {
+        throw new ApiError(
+          400,
+          validation.code ?? 'GEMINI_KEY_INVALID',
+          validation.message ?? 'Gemini API 키를 확인하지 못했어요.',
+        );
+      }
+      let status: AiKeyStatus;
+      try {
+        status = await aiKeyStore().saveTeacherKey({
+          uid: teacher.uid,
+          email: teacher.email,
+          apiKey,
+          classroomIds,
+        });
+      } catch (error) {
+        if (error instanceof AiKeyStoreError) {
+          throw new ApiError(
+            error.code === 'AI_KEY_CONFLICT' ? 409 : 500,
+            error.code,
+            error.message,
+          );
+        }
+        throw error;
+      }
+      appendAudit(db, {
+        action: 'ai_key_connected',
+        actorRole: 'teacher',
+        actorUid: teacher.uid,
+        detail: `${teacher.email} 교사가 Gemini API 키를 연결했어요. 학급: ${classroomIds.join(', ')}.`,
+      });
+      await saveDatabase(db);
+      sendJson(res, 200, {
+        key: aiKeyStatusPayload(status),
+        model: geminiModel(),
+        availableClassrooms: CLASSROOMS,
+        usageByClassroom: aiKeyUsageByClassroom(db),
+        dailyLimit: Math.max(30, Number(process.env.STUDIO_CLASSROOM_AI_DAILY_LIMIT) || 300),
+      });
+      return;
+    }
+
+    if (path === '/teacher/ai-key' && method === 'DELETE') {
+      const teacher = await requireTeacher(db, req);
+      await aiKeyStore().deleteTeacherKey(teacher.uid);
+      appendAudit(db, {
+        action: 'ai_key_disconnected',
+        actorRole: 'teacher',
+        actorUid: teacher.uid,
+        detail: `${teacher.email} 교사가 Gemini API 키 연결을 해제했어요.`,
+      });
+      await saveDatabase(db);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (path === '/teacherLogin' && method === 'POST') {
       if (authAdapter()?.teacherMode === 'google') {
         throw new ApiError(
@@ -823,10 +997,30 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
       }
       const evaluation = evaluateDesign(session.design, template);
       let review = evaluation.review;
-      if (aiQuotaLeft(db, student.uid, 'student') > 0) {
-        const narrative = await generateDesignNarrative(session.design, template, review);
+      const aiKey = isAiMock()
+        ? null
+        : await aiKeyStore().resolveClassroomKey(session.classroomId);
+      if (
+        (isAiMock() || aiKey) &&
+        aiQuotaLeft(db, student.uid, 'student') > 0 &&
+        classroomAiQuotaLeft(db, session.classroomId) > 0
+      ) {
+        const narrative = await generateDesignNarrative(
+          session.design,
+          template,
+          review,
+          aiKey,
+        );
         if (narrative.data) review = mergeDesignNarrative(review, narrative);
-        recordAi(db, 'student', student.uid, 'design_review', narrative.mode, narrative.usage);
+        recordAi(
+          db,
+          'student',
+          student.uid,
+          'design_review',
+          narrative.mode,
+          narrative.usage,
+          session.classroomId,
+        );
       }
       session.reviews.push(review);
       session.designScore = review.total;
@@ -855,10 +1049,30 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
       session.updatedAt = nowIso();
       const template = templateById(db, session.templateId);
       let hint: string | null = null;
-      if (aiQuotaLeft(db, student.uid, 'student') > 0) {
-        const narrative = await generateHintNarrative(template, session.design, step);
+      const aiKey = isAiMock()
+        ? null
+        : await aiKeyStore().resolveClassroomKey(session.classroomId);
+      if (
+        (isAiMock() || aiKey) &&
+        aiQuotaLeft(db, student.uid, 'student') > 0 &&
+        classroomAiQuotaLeft(db, session.classroomId) > 0
+      ) {
+        const narrative = await generateHintNarrative(
+          template,
+          session.design,
+          step,
+          aiKey,
+        );
         hint = narrative.data;
-        recordAi(db, 'student', student.uid, 'design_hint', narrative.mode, narrative.usage);
+        recordAi(
+          db,
+          'student',
+          student.uid,
+          'design_hint',
+          narrative.mode,
+          narrative.usage,
+          session.classroomId,
+        );
       }
       await saveDatabase(db);
       sendJson(res, 200, { hint, hintsUsed: session.hintsUsed });
@@ -953,10 +1167,30 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
         session.designScore ?? session.reviews[session.reviews.length - 1]?.total,
       );
       let feedback = feedbackBase;
-      if (aiQuotaLeft(db, student.uid, 'student') > 0) {
-        const narrative = await generateAnalysisNarrative(template, { claim, evidence, reasoning }, feedbackBase);
+      const aiKey = isAiMock()
+        ? null
+        : await aiKeyStore().resolveClassroomKey(session.classroomId);
+      if (
+        (isAiMock() || aiKey) &&
+        aiQuotaLeft(db, student.uid, 'student') > 0 &&
+        classroomAiQuotaLeft(db, session.classroomId) > 0
+      ) {
+        const narrative = await generateAnalysisNarrative(
+          template,
+          { claim, evidence, reasoning },
+          feedbackBase,
+          aiKey,
+        );
         if (narrative.data) feedback = mergeAnalysisNarrative(feedbackBase, narrative);
-        recordAi(db, 'student', student.uid, 'analysis_review', narrative.mode, narrative.usage);
+        recordAi(
+          db,
+          'student',
+          student.uid,
+          'analysis_review',
+          narrative.mode,
+          narrative.usage,
+          session.classroomId,
+        );
       }
       const now = nowIso();
       session.analysis = {

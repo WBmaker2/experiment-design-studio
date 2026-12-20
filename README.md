@@ -29,7 +29,7 @@ npm run build       # 앱 + 서버 타입 검사 + 프론트 빌드
 npm run preview     # 빌드 결과와 API를 함께 미리보기
 npm test            # 핵심 로직·시뮬레이션·AI 프록시·API 인증 테스트
 npm run smoke:api   # 개발 서버가 켜진 상태에서 전체 API 흐름 검사
-npm run ai:eval     # 실제 OpenCode 키로 품질·비용·지연 측정 (개발 서버 필요)
+npm run ai:eval     # GEMINI_API_KEY로 품질·비용·지연 측정 (AI_MOCK=1이면 흐름 검증)
 ```
 
 ## 체험 방법
@@ -81,9 +81,11 @@ npm run ai:eval     # 실제 OpenCode 키로 품질·비용·지연 측정 (개�
 - 100점 설계 루브릭과 서버 규칙 채점
 - AI 검토는 루미의 질문·강점·다음 행동만 보강하고 점수는 바꾸지 않음
 - AI 장애 시 규칙 기반 검토로 수업 계속
-- OpenCode 프록시 (`OPENCODE_API_KEY`는 서버에만)
-- `OPENCODE_MOCK=1` 고정 응답으로 연결 흐름 검증
-- 실제 키 실측: 9회 호출, 품질 통과, 설계 검토 p95 8.3초, 30명 1회 약 $0.011
+- **교사 BYOK**: 교사가 Gemini 3.5 Flash Lite API 키를 연결하고 학급을 지정
+- 학생은 키를 보지 못하고, 연결된 학급의 AI 호출에만 사용
+- 키가 없으면 규칙 기반 루미로 동작
+- `AI_MOCK=1` 고정 응답으로 연결 흐름 검증
+- 실제 Gemini 키 실측: 9회 호출, 품질 통과, 설계 검토 p95 1.1초, 30명 1회 약 $0.029
 - 프롬프트 파일: `shared/prompts/`
 
 ### 교실 운영
@@ -129,15 +131,17 @@ npm run ai:eval     # 실제 OpenCode 키로 품질·비용·지연 측정 (개�
 
 배포 Firestore는 `students`, `teachers`, `tokens`, `designSessions`, `templates`, `assignments`, `auditLogs`, `aiUsage`, `config/studio` 컬렉션으로 나뉘어 있습니다.
 
-### AI 키
+### AI 키 (교사 BYOK)
 
 ```bash
 cp .env.example .env.local
-# .env.local에 OPENCODE_API_KEY=... (VITE_ 접두사 금지)
+# STUDIO_AI_KEY_ENCRYPTION_KEY=... (openssl rand -base64 32)
 npm run dev
 ```
 
-`.env.local`의 키는 Vite API 서버에서만 읽고 클라이언트 번들에 포함하지 않습니다. Firebase 배포 시에는 Secret Manager를 사용합니다.
+배포 환경에서는 교사가 `설정` 화면에서 자기 Gemini API 키를 연결합니다. 사이트 공용 OpenCode/Gemini 키는 환경 변수에 두지 않습니다. 키가 없으면 규칙 기반 루미로 동작하고, 연결된 학급의 학생 AI 호출에만 교사 키가 사용됩니다.
+
+자세한 전환 내용은 [`docs/BYOK_GEMINI_PLAN.md`](docs/BYOK_GEMINI_PLAN.md)를 참고하세요.
 
 ## Firebase 배포
 
@@ -146,7 +150,7 @@ npm run dev
 ```bash
 firebase login
 firebase use experiment-design-studio
-firebase functions:secrets:set OPENCODE_API_KEY
+firebase functions:secrets:set STUDIO_AI_KEY_ENCRYPTION_KEY
 npm run build:functions
 npm run build
 firebase deploy --only functions:studioApi,hosting,firestore
@@ -161,7 +165,7 @@ node scripts/seed-allowlist.mjs --master <master-email>  # 마스터 관리자
 - 교사: Firebase Auth Google 로그인, Firestore `system/teacherAllowlist` 이메일만 허용
 - API: reCAPTCHA Enterprise App Check 토큰을 Functions에서 직접 검증 (`/health` 제외)
 - 저장: 브라우저는 Firestore에 직접 접근하지 않고 모두 Functions API를 통과
-- 키: `OPENCODE_API_KEY`는 Secret Manager에서만 Functions로 주입
+- AI 키: 교사가 설정에서 연결한 Gemini 키를 Functions에서만 사용. 사이트 공용 AI 키 없음
 
 Firestore는 엔티티별 컬렉션으로 나뉘어 있고, Functions는 바뀐 문서만 저장합니다. 파일럿 기준 `maxInstances: 10`, 2초 캐시를 사용합니다. 같은 세션을 두 곳에서 동시에 수정하면 마지막 쓰기가 이기므로, 다중 교사 동시 편집이 많아지면 세션 단위 트랜잭션이 필요합니다.
 
@@ -183,6 +187,7 @@ npm run pilot:30    # 개발 서버 + 실제 AI 표본 6명
 - 불·화학 위험이 `critical`로 차단되는지
 - 실제 데이터의 조건 누락·반복 부족 검증
 - AI 목 응답이 기존 이슈 id만 사용하고 점수를 바꾸지 않는지
+- 교사 Gemini 키 연결·해제, 학급 충돌 차단, 키 원문이 파일·응답에 남지 않는지
 - API에서 학생이 교사 승인을 할 수 없는지, 승인 전 실제 데이터 입력이 막히는지
 - 마스터 관리자만 교사 허용 목록을 조회·추가·수정·삭제할 수 있는지
 - 교사 코드 오류가 거부되는지

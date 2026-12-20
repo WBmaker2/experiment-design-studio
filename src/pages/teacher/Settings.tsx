@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { TeacherHeader } from '../../components/ui/Shell';
 import { AppFooter } from '../../components/ui/Footer';
@@ -9,8 +9,15 @@ import { Button, buttonClass } from '../../components/ui/Button';
 import { Icon } from '../../components/Icon';
 import { StatusBadge } from '../../components/ui/Badges';
 import { Dialog } from '../../components/ui/Dialog';
+import { Notice } from '../../components/ui/Feedback';
 import { formatDate, formatDateTime } from '../../lib/utils';
-import { api, type RosterEntry, type UsageInfo } from '../../lib/api';
+import {
+  api,
+  ApiError,
+  type RosterEntry,
+  type TeacherAiKeyResponse,
+  type UsageInfo,
+} from '../../lib/api';
 import type { SessionStatus } from '../../types';
 
 export default function TeacherSettings() {
@@ -31,6 +38,7 @@ export default function TeacherSettings() {
     auditLogs,
     retentionDays,
     updateRetention,
+    refresh,
   } = useStudio();
   const navigate = useNavigate();
   const [resetOpen, setResetOpen] = useState(false);
@@ -38,6 +46,12 @@ export default function TeacherSettings() {
   const [retentionValue, setRetentionValue] = useState(retentionDays);
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [serverRoster, setServerRoster] = useState<RosterEntry[] | null>(null);
+  const [aiKeyInfo, setAiKeyInfo] = useState<TeacherAiKeyResponse | null>(null);
+  const [aiKeyInput, setAiKeyInput] = useState('');
+  const [aiKeyClassrooms, setAiKeyClassrooms] = useState<string[]>([]);
+  const [aiKeyShow, setAiKeyShow] = useState(false);
+  const [aiKeyBusy, setAiKeyBusy] = useState(false);
+  const [aiKeyRemoveOpen, setAiKeyRemoveOpen] = useState(false);
 
   const reviewCount = sessions.reduce((sum, session) => sum + session.reviews.length, 0);
   const feedbackCount = sessions.filter((session) => session.analysis?.feedback).length;
@@ -77,6 +91,81 @@ export default function TeacherSettings() {
       active = false;
     };
   }, [mode, sessions.length]);
+
+  const loadAiKey = useCallback(async () => {
+    if (mode !== 'server') return;
+    try {
+      const info = await api.teacherAiKey();
+      setAiKeyInfo(info);
+      setAiKeyClassrooms(info.key.classrooms);
+    } catch {
+      // The AI key card is supplementary; keep the page usable without it.
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode === 'server' && teacher) void loadAiKey();
+  }, [loadAiKey, mode, teacher]);
+
+  const aiKeyConnected = Boolean(aiKeyInfo?.key.connected);
+  const aiKeyLast4 = aiKeyInfo?.key.last4 ?? aiStatus.keyLast4;
+  const aiCallsToday = aiKeyInfo
+    ? Object.values(aiKeyInfo.usageByClassroom).reduce((sum, value) => sum + value, 0)
+    : usage?.calls ?? 0;
+  const aiDailyLimit = aiKeyInfo?.dailyLimit ?? usage?.limit ?? 30;
+
+  function toggleAiClassroom(classroomId: string) {
+    setAiKeyClassrooms((previous) =>
+      previous.includes(classroomId)
+        ? previous.filter((id) => id !== classroomId)
+        : [...previous, classroomId],
+    );
+  }
+
+  async function handleConnectAiKey() {
+    if (!aiKeyInput.trim()) {
+      notify('Gemini API 키를 입력해 주세요.', 'caution');
+      return;
+    }
+    if (!aiKeyClassrooms.length) {
+      notify('이 키를 사용할 학급을 하나 이상 골라 주세요.', 'caution');
+      return;
+    }
+    setAiKeyBusy(true);
+    try {
+      const info = await api.connectTeacherAiKey(aiKeyInput.trim(), aiKeyClassrooms);
+      setAiKeyInfo(info);
+      setAiKeyInput('');
+      setAiKeyShow(false);
+      await refresh();
+      notify('Gemini API 키를 연결했어요.');
+    } catch (error) {
+      notify(
+        error instanceof ApiError ? error.message : 'Gemini API 키를 연결하지 못했어요.',
+        'caution',
+      );
+    } finally {
+      setAiKeyBusy(false);
+    }
+  }
+
+  async function handleDisconnectAiKey() {
+    setAiKeyBusy(true);
+    try {
+      await api.disconnectTeacherAiKey();
+      setAiKeyRemoveOpen(false);
+      await loadAiKey();
+      await refresh();
+      notify('Gemini API 키 연결을 해제했어요.');
+    } catch (error) {
+      notify(
+        error instanceof ApiError ? error.message : 'Gemini API 키 연결을 해제하지 못했어요.',
+        'caution',
+      );
+    } finally {
+      setAiKeyBusy(false);
+    }
+  }
 
   const roster = useMemo(() => {
     if (mode === 'server' && serverRoster) {
@@ -328,16 +417,19 @@ export default function TeacherSettings() {
           <section className="panel settings-card" aria-labelledby="ai-title">
             <div className="panel__head">
               <div>
-                <span className="eyebrow">AI 멘토</span>
-                <h2 id="ai-title">로컬 규칙 기반 멘토</h2>
+                <span className="eyebrow">AI 멘토 · 교사 BYOK</span>
+                <h2 id="ai-title">Gemini 3.5 Flash Lite</h2>
               </div>
               <span className={`settings-badge ${aiStatus.mode === 'local' ? 'settings-badge--local' : ''}`}>
-                <Icon name={aiStatus.mode === 'local' ? 'lock' : 'refresh'} size={13} />
+                <Icon
+                  name={aiStatus.mode === 'local' ? 'lock' : aiStatus.mode === 'mock' ? 'refresh' : 'speaker'}
+                  size={13}
+                />
                 {aiStatus.mode === 'live'
-                  ? '서버 AI 연결'
+                  ? '내 Gemini 키 연결'
                   : aiStatus.mode === 'mock'
                     ? '고정 응답 검증'
-                    : '외부 호출 없음'}
+                    : '규칙 기반'}
               </span>
             </div>
             <div className="settings-ai-stats">
@@ -350,19 +442,137 @@ export default function TeacherSettings() {
                 <strong className="mono">{feedbackCount}</strong>
               </div>
               <div>
-                <span>오늘 AI 호출</span>
+                <span>오늘 학급 AI 호출</span>
                 <strong className="mono">
-                  {usage ? `${usage.calls}/${usage.limit}` : '0'}
+                  {aiCallsToday}/{aiDailyLimit}
                 </strong>
               </div>
             </div>
             <p>
               {aiStatus.mode === 'live'
-                ? '서버의 OpenCode 프록시를 통해 루미가 동작해요. API 키는 서버에만 있고, 점수와 승인 가능 여부는 규칙이 계산합니다.'
+                ? `선생님이 연결한 Gemini API 키${aiKeyLast4 ? `(끝 ${aiKeyLast4})` : ''}로 이 학급 학생들의 루미가 동작해요. 점수와 승인 가능 여부는 규칙이 계산합니다.`
                 : aiStatus.mode === 'mock'
-                  ? 'OPENCODE_MOCK 고정 응답으로 AI 연결 흐름을 검증하고 있어요. 점수와 안전 판정은 규칙이 계산합니다.'
-                  : '이 체험 버전의 루미는 브라우저 안의 규칙과 검증된 채점표로 동작해요. 외부 AI 서버로 학생 글을 보내지 않습니다.'}
+                  ? 'AI_MOCK 고정 응답으로 AI 키 연결 흐름을 검증하고 있어요. 점수와 안전 판정은 규칙이 계산합니다.'
+                  : 'Gemini API 키를 연결하면 학생의 설계 검토·힌트·분석을 AI가 돕습니다. 연결하기 전에는 규칙 기반 루미로 동작해요.'}
             </p>
+
+            {mode !== 'server' ? (
+              <Notice tone="caution" title="서버 모드에서 연결할 수 있어요">
+                <p>로컬 체험 모드에서는 Gemini API 키를 연결하지 않습니다.</p>
+              </Notice>
+            ) : (
+              <div className="ai-key-box">
+                {aiKeyConnected && (
+                  <div className="ai-key-status">
+                    <div>
+                      <strong>연결됨</strong>
+                      <span>
+                        Gemini 3.5 Flash Lite · 끝 {aiKeyLast4 ?? '****'} ·{' '}
+                        {aiKeyInfo?.key.updatedAt
+                          ? formatDateTime(aiKeyInfo.key.updatedAt)
+                          : '방금 연결'}
+                      </span>
+                      <span>
+                        사용 학급:{' '}
+                        {aiKeyInfo?.key.classrooms
+                          .map(
+                            (id) =>
+                              classrooms.find((classroom) => classroom.id === id)?.name ?? id,
+                          )
+                          .join(', ') || '없음'}
+                      </span>
+                    </div>
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      icon="trash"
+                      disabled={aiKeyBusy}
+                      onClick={() => setAiKeyRemoveOpen(true)}
+                    >
+                      연결 해제
+                    </Button>
+                  </div>
+                )}
+
+                <div className="ai-key-fields">
+                  <div className="field">
+                    <label className="field__label" htmlFor="gemini-api-key">
+                      Gemini API 키
+                    </label>
+                    <div className="ai-key-input-row">
+                      <input
+                        id="gemini-api-key"
+                        className="input"
+                        type={aiKeyShow ? 'text' : 'password'}
+                        value={aiKeyInput}
+                        onChange={(event) => setAiKeyInput(event.target.value)}
+                        placeholder="Google AI Studio에서 만든 키"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      <Button
+                        variant="quiet"
+                        size="sm"
+                        onClick={() => setAiKeyShow((previous) => !previous)}
+                      >
+                        {aiKeyShow ? '숨기기' : '보기'}
+                      </Button>
+                    </div>
+                    <p className="field__hint">
+                      키는 암호화해 저장하고 화면에는 끝 4자리만 표시합니다.
+                    </p>
+                  </div>
+
+                  <fieldset className="ai-key-classes">
+                    <legend>이 키를 사용할 학급</legend>
+                    {classrooms.map((classroom) => (
+                      <label key={classroom.id} className="ai-key-class">
+                        <input
+                          type="checkbox"
+                          checked={aiKeyClassrooms.includes(classroom.id)}
+                          onChange={() => toggleAiClassroom(classroom.id)}
+                        />
+                        <span>
+                          <strong>{classroom.name}</strong>
+                          <small>{classroom.id}</small>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+                </div>
+
+                <div className="ai-key-actions">
+                  <Button
+                    icon="lock"
+                    disabled={aiKeyBusy}
+                    onClick={handleConnectAiKey}
+                  >
+                    {aiKeyBusy
+                      ? '키 확인 중…'
+                      : aiKeyConnected
+                        ? '키 다시 연결'
+                        : 'Gemini 키 연결'}
+                  </Button>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-link"
+                  >
+                    Google AI Studio에서 키 만들기
+                    <Icon name="arrow-right" size={14} />
+                  </a>
+                </div>
+
+                <Notice tone="caution" title="학생 데이터에 사용하기 전에 확인해 주세요">
+                  <p>
+                    Gemini 무료 등급 키는 입력이 Google 제품 개선에 사용될 수 있어요.
+                    학생 글이 전송되므로 유료 등급 키를 권장합니다.
+                  </p>
+                </Notice>
+              </div>
+            )}
+
             <ul className="settings-ai-points">
               <li>
                 <Icon name="shield" size={14} /> AI는 실제 실험을 승인하지 않음
@@ -521,6 +731,36 @@ export default function TeacherSettings() {
             <p>
               현재 보존 기간은 {retentionDays}일이에요. 정리 전에 필요한 보고서는
               CSV나 인쇄로 보관해 주세요.
+            </p>
+          </div>
+        </Dialog>
+
+        <Dialog
+          open={aiKeyRemoveOpen}
+          onClose={() => setAiKeyRemoveOpen(false)}
+          title="Gemini API 키 연결을 해제할까요?"
+          description="키와 학급 연결이 삭제되고, 해당 학급의 루미는 규칙 기반으로 돌아갑니다."
+          footer={
+            <>
+              <Button variant="quiet" onClick={() => setAiKeyRemoveOpen(false)}>
+                취소
+              </Button>
+              <Button
+                variant="danger"
+                icon="trash"
+                disabled={aiKeyBusy}
+                onClick={handleDisconnectAiKey}
+              >
+                연결 해제
+              </Button>
+            </>
+          }
+        >
+          <div className="reset-warning">
+            <Icon name="alert" size={22} />
+            <p>
+              저장된 암호화 키가 삭제됩니다. 이미 만들어진 학생 기록과 보고서는
+              그대로 남아요.
             </p>
           </div>
         </Dialog>
