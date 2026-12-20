@@ -44,16 +44,17 @@ npm run ai:eval     # GEMINI_API_KEY로 품질·비용·지연 측정 (AI_MOCK=1
 
 ### 교사
 
-1. `/login`에서 **Google 계정으로 로그인**합니다. 학교에서 미리 등록한 Google 이메일만 들어갈 수 있습니다.
-2. 로그인이 안 되면 본인 Google 이메일을 학교 관리자에게 알려 주세요. 등록 후 바로 들어올 수 있습니다.
-3. 대시보드에서 학급 현황과 최근 설계를 확인합니다.
-4. `템플릿`에서 학급별 템플릿을 배정하거나 새 템플릿 초안을 만듭니다.
-5. `설계 검토`에서 학생 설계, 루브릭, AI 이슈, 교사 메모를 확인합니다.
-6. 학생이 보고서에서 실제 실험 확인을 요청하면 `실험 승인`에서 승인·반려합니다.
-7. `파일럿`에서 설계 완료율, 변인 정확도, 분석 향상도, 안전 플래그를 확인하고 CSV로 내려받습니다.
-8. 마스터 계정으로 로그인하면 `/admin`에서 교사 Google 계정을 추가·수정·삭제할 수 있습니다. 교사 화면 상단에도 `관리자` 링크가 보입니다.
+1. `/login`에서 **제미나이 API key 입력** 버튼을 누릅니다.
+2. 팝업에서 **AI Studio API 키 발급 페이지로 이동**을 눌러 Gemini API 키를 만든 뒤, 키와 사용할 학급을 선택하고 **키 연결하고 시작하기**를 누릅니다.
+3. 연결한 키는 선택한 학급 학생의 AI 멘토 호출에 사용됩니다. 키가 없거나 오류가 생기면 규칙 기반 루미로 동작합니다.
+4. 대시보드에서 학급 현황과 최근 설계를 확인합니다.
+5. `템플릿`에서 학급별 템플릿을 배정하거나 새 템플릿 초안을 만듭니다.
+6. `설계 검토`에서 학생 설계, 루브릭, AI 이슈, 교사 메모를 확인합니다.
+7. 학생이 보고서에서 실제 실험 확인을 요청하면 `실험 승인`에서 승인·반려합니다.
+8. `파일럿`에서 설계 완료율, 변인 정확도, 분석 향상도, 안전 플래그를 확인하고 CSV로 내려받습니다.
+9. `설정`에서 Gemini API 키 연결 상태를 확인하고, 사용 학급을 바꾸거나 연결을 해제할 수 있습니다.
 
-> 배포 환경의 교사 인증은 Google 로그인 + Firestore 교사 등록 명단(`system/teacherAllowlist`)입니다. 마스터 목록은 `system/masterUsers`에 있습니다. 교사 확인 코드는 배포 환경에서 사용하지 않으며, 배포 Functions는 확인 코드 로그인을 거부합니다.
+> 교사 로그인은 Gemini API 키로 동작합니다. 키는 화면에 끝 4자리만 표시되고 학생에게는 보이지 않습니다. Gemini 무료 등급 키는 입력이 Google 제품 개선에 사용될 수 있어 학생 데이터에는 유료 등급 키를 권장합니다.
 
 체험용 학급 코드:
 
@@ -90,8 +91,8 @@ npm run ai:eval     # GEMINI_API_KEY로 품질·비용·지연 측정 (AI_MOCK=1
 
 ### 교실 운영
 
-- Google 로그인 + Firestore 교사 등록 명단 (배포 환경)
-- 마스터 관리자 페이지 `/admin`: 교사 Google 계정 추가·수정·삭제
+- Gemini API 키 교사 로그인 + 팝업 안내 (배포 환경)
+- 마스터 관리자 페이지 `/admin`: 기존 Google 마스터 로그인과 교사 허용 목록 관리
 - reCAPTCHA Enterprise App Check로 `/health`를 제외한 모든 API 보호
 - 로컬 개발은 화면에 노출되지 않는 개발용 체험 세션 사용
 - 학급별 템플릿 배정
@@ -139,7 +140,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-배포 환경에서는 교사가 `설정` 화면에서 자기 Gemini API 키를 연결합니다. 사이트 공용 OpenCode/Gemini 키는 환경 변수에 두지 않습니다. 키가 없으면 규칙 기반 루미로 동작하고, 연결된 학급의 학생 AI 호출에만 교사 키가 사용됩니다.
+배포 환경에서는 교사가 `/login` 팝업에서 Gemini API 키를 연결해 교사 화면에 들어가고, `설정`에서 사용 학급을 바꾸거나 연결을 해제할 수 있습니다. 사이트 공용 OpenCode/Gemini 키는 환경 변수에 두지 않으며 기존 OpenCode 키는 폐기했습니다. 키가 없으면 규칙 기반 루미로 동작하고, 연결된 학급의 학생 AI 호출에만 교사 키가 사용됩니다.
 
 자세한 전환 내용은 [`docs/BYOK_GEMINI_PLAN.md`](docs/BYOK_GEMINI_PLAN.md)를 참고하세요.
 
@@ -154,15 +155,14 @@ firebase functions:secrets:set STUDIO_AI_KEY_ENCRYPTION_KEY
 npm run build:functions
 npm run build
 firebase deploy --only functions:studioApi,hosting,firestore
-node scripts/seed-allowlist.mjs teacher@school.kr   # 교사 Allowlist
 node scripts/seed-allowlist.mjs --master <master-email>  # 마스터 관리자
 ```
 
-마스터는 `/admin`에서 교사 계정을 관리합니다. `STUDIO_MASTER_EMAILS` 환경 변수로도 마스터를 추가할 수 있습니다.
+마스터는 `/admin`에서 기존 교사 허용 목록을 관리할 수 있습니다. `STUDIO_MASTER_EMAILS` 환경 변수로도 마스터를 추가할 수 있습니다.
 
 배포 환경은 다음 보안을 사용합니다.
 
-- 교사: Firebase Auth Google 로그인, Firestore `system/teacherAllowlist` 이메일만 허용
+- 교사: Gemini API 키를 Gemini API로 검증한 뒤 발급된 교사 토큰으로 Functions API 인증 (교사 화면의 Google 로그인은 사용하지 않음)
 - API: reCAPTCHA Enterprise App Check 토큰을 Functions에서 직접 검증 (`/health` 제외)
 - 저장: 브라우저는 Firestore에 직접 접근하지 않고 모두 Functions API를 통과
 - AI 키: 교사가 설정에서 연결한 Gemini 키를 Functions에서만 사용. 사이트 공용 AI 키 없음
@@ -188,11 +188,12 @@ npm run pilot:30    # 개발 서버 + 실제 AI 표본 6명
 - 실제 데이터의 조건 누락·반복 부족 검증
 - AI 목 응답이 기존 이슈 id만 사용하고 점수를 바꾸지 않는지
 - 교사 Gemini 키 연결·해제, 학급 충돌 차단, 키 원문이 파일·응답에 남지 않는지
+- Gemini 키 교사 로그인, 키 교체 후 같은 교사로 재로그인, 다른 키의 학급 충돌 차단
 - API에서 학생이 교사 승인을 할 수 없는지, 승인 전 실제 데이터 입력이 막히는지
 - 마스터 관리자만 교사 허용 목록을 조회·추가·수정·삭제할 수 있는지
 - 교사 코드 오류가 거부되는지
 - Firebase Functions가 파싱한 body를 API가 다시 읽는지
-- App Check 토큰 없음/있음, Google 교사 허용/거부, Google 모드에서 확인 코드 차단
+- App Check 토큰 없음/있음, Google 모드에서 확인 코드 차단, Gemini 키 교사 토큰 인증
 - Firestore 컬렉션 diff: 바뀐 문서만 쓰고, 30개 세션 중 1개만 수정했을 때 1개만 쓰는지
 - 30명 입장·세션 소유권·다른 학생 세션 차단·교사 명단 30명
 - PWA 설치 가능성, Service Worker precache, 오프라인 로컬 모드
@@ -203,7 +204,7 @@ npm run pilot:30    # 개발 서버 + 실제 AI 표본 6명
 ```
 src/                 React 앱
   components/        노트, 실험실, 보고서, 교사, UI
-  context/           서버/로컬 모드, Google 교사 세션 상태와 액션
+  context/           서버/로컬 모드, 교사 세션 상태와 액션
   data/              템플릿 7개, 단계 안내, 루브릭, 안전 규칙
   lib/               시뮬레이션, 채점, 분석, API, Firebase, 실제 데이터, 파일럿 지표
   pages/             학생·교사·관리자·공개 화면

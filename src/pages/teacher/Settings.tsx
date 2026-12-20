@@ -265,7 +265,9 @@ export default function TeacherSettings() {
             <div className="panel__head">
               <div>
                 <span className="eyebrow">교사 계정</span>
-                <h2 id="teacher-profile-title">체험용 교사 세션</h2>
+                <h2 id="teacher-profile-title">
+                  {mode === 'server' && authMode === 'google' ? '교사 세션' : '체험용 교사 세션'}
+                </h2>
               </div>
               <span className="settings-badge">
                 <Icon name="graduation" size={14} /> 교사 모드
@@ -276,7 +278,7 @@ export default function TeacherSettings() {
                 선
               </span>
               <div>
-                <strong>{authMode === 'google' ? '교사 계정' : '체험 교사'}</strong>
+                <strong>{authMode === 'google' ? 'Gemini 키 교사' : '체험 교사'}</strong>
                 <span>
                   실험설계 스튜디오 · {mode === 'server' ? '서버 연결 계정' : '로컬 계정'}
                 </span>
@@ -288,7 +290,7 @@ export default function TeacherSettings() {
             <p className="field__hint">
               {mode === 'server'
                 ? authMode === 'google'
-                  ? `Google 로그인과 Firestore 교사 등록 명단으로 검증돼요.${appCheckEnabled ? ' App Check도 켜져 있어요.' : ''}`
+                  ? `Gemini API 키로 확인된 교사 세션이에요.${appCheckEnabled ? ' App Check도 켜져 있어요.' : ''}`
                   : '로컬 개발 서버에서는 개발용 체험 세션으로 확인해요.'
                 : '로컬 체험 모드에서는 이 브라우저에만 교사 세션이 유지돼요.'}
             </p>

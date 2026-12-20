@@ -5,6 +5,7 @@ import {
   GEMINI_PROVIDER,
   decryptApiKey,
   encryptApiKey,
+  fingerprintApiKey,
   lastFour,
   statusFromRecord,
   type AiKeyConnection,
@@ -33,6 +34,11 @@ export function createFirestoreAiKeyStore(firestore: Firestore): AiKeyStore {
     const snapshot = await keys.doc(uid).get();
     if (!snapshot.exists) return null;
     return statusFromRecord(snapshot.data() as EncryptedAiKeyRecord);
+  }
+
+  async function findTeacherUidByFingerprint(fingerprint: string): Promise<string | null> {
+    const snapshot = await keys.where('keyFingerprint', '==', fingerprint).limit(1).get();
+    return snapshot.empty ? null : snapshot.docs[0].id;
   }
 
   async function saveTeacherKey(input: {
@@ -67,6 +73,7 @@ export function createFirestoreAiKeyStore(firestore: Firestore): AiKeyStore {
       : undefined;
     const record: EncryptedAiKeyRecord = {
       ...encryptApiKey(input.apiKey),
+      keyFingerprint: fingerprintApiKey(input.apiKey),
       last4: lastFour(input.apiKey),
       provider: GEMINI_PROVIDER,
       model: GEMINI_MODEL,
@@ -130,6 +137,7 @@ export function createFirestoreAiKeyStore(firestore: Firestore): AiKeyStore {
 
   return {
     getTeacherStatus,
+    findTeacherUidByFingerprint,
     saveTeacherKey,
     deleteTeacherKey,
     getClassroomStatus,

@@ -52,7 +52,7 @@
 - `.env.local`의 OpenCode 키 제거
 - `vite.config.ts`의 OpenCode 서버 키 목록 제거
 - 문서·평가 스크립트의 OpenCode 안내 갱신
-- OpenCode 콘솔의 키 자체는 별도로 폐기해야 함
+- OpenCode 콘솔의 기존 사이트 키 폐기 완료 (2026-12-20)
 
 ## 6. 화면
 
@@ -86,6 +86,16 @@
 - Gemini 키가 없으면 규칙 기반으로 폴백
 - `AI_MOCK=1`로 연결·검증·학급 사용·해제 흐름 확인
 - 테스트 39개 통과 (`tests/aiKeys.test.ts`, `tests/api.test.ts` 포함)
+
+## 8.1 Gemini API 키 교사 로그인 (2026-12-20 추가)
+
+- 교사 로그인 화면의 Google 로그인을 제거하고 **제미나이 API key 입력** 버튼을 배치했습니다.
+- 버튼을 누르면 오버레이 팝업이 열리고, 키 발급 안내와 함께 **AI Studio API 키 발급 페이지로 이동** 링크(`https://aistudio.google.com/apikey`, 새 창)를 제공합니다.
+- 팝업에서 Gemini API 키와 사용할 학급을 고르면 `POST /api/teacherLoginWithKey`가 키를 Gemini API로 검증하고 교사 토큰을 발급합니다.
+- 키 지문(SHA-256)으로 같은 키를 쓰는 교사를 다시 찾습니다. 설정에서 키를 바꿔 연결한 뒤 새 키로 로그인하면 같은 교사 계정과 학급 연결이 유지되고, 교체된 이전 키로는 로그인할 수 없습니다.
+- 교사 API 인증은 `x-teacher-token`을 우선 사용합니다. Firebase Google 로그인은 `/admin` 마스터 관리자 페이지에만 남아 있습니다.
+- 키를 다시 로그인해도 기존에 연결한 학급은 유지되며, 학급 변경·해제는 `설정`에서 합니다.
+- `AI_MOCK=1`에서 로그인·재로그인·키 교체 후 재로그인·학급 충돌·잘못된 키 안내를 확인했고, 테스트 43개가 통과합니다.
 
 ### 실제 Gemini 키 검증 결과
 

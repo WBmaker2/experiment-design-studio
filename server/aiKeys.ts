@@ -9,6 +9,8 @@ export interface AiKeyStatus {
   connected: boolean;
   provider: typeof GEMINI_PROVIDER;
   model: string;
+  /** Server-only fingerprint used to recognize a returning key teacher. */
+  keyFingerprint?: string;
   last4?: string;
   classrooms: string[];
   ownerEmail?: string;
@@ -26,6 +28,8 @@ export interface EncryptedAiKeyRecord {
   ciphertext: string;
   iv: string;
   tag: string;
+  /** SHA-256 of the API key. Used to recognize a returning key teacher. */
+  keyFingerprint?: string;
   last4: string;
   provider: typeof GEMINI_PROVIDER;
   model: string;
@@ -44,6 +48,7 @@ export interface SaveAiKeyInput {
 
 export interface AiKeyStore {
   getTeacherStatus(uid: string): Promise<AiKeyStatus | null>;
+  findTeacherUidByFingerprint(fingerprint: string): Promise<string | null>;
   saveTeacherKey(input: SaveAiKeyInput): Promise<AiKeyStatus>;
   deleteTeacherKey(uid: string): Promise<void>;
   getClassroomStatus(classroomId: string): Promise<AiKeyStatus | null>;
@@ -105,6 +110,10 @@ export function decryptApiKey(record: {
   ]).toString('utf8');
 }
 
+export function fingerprintApiKey(apiKey: string): string {
+  return crypto.createHash('sha256').update(apiKey.trim()).digest('hex');
+}
+
 export function lastFour(apiKey: string): string {
   return apiKey.slice(-4);
 }
@@ -114,6 +123,7 @@ export function statusFromRecord(record: EncryptedAiKeyRecord): AiKeyStatus {
     connected: true,
     provider: GEMINI_PROVIDER,
     model: record.model,
+    keyFingerprint: record.keyFingerprint,
     last4: record.last4,
     classrooms: record.classroomIds ?? [],
     ownerEmail: record.ownerEmail,
@@ -169,6 +179,14 @@ export function createLocalAiKeyStore(): AiKeyStore {
       return record ? statusFromRecord(record) : null;
     },
 
+    async findTeacherUidByFingerprint(fingerprint) {
+      const data = await readLocalFile();
+      for (const [uid, record] of Object.entries(data.teachers)) {
+        if (record.keyFingerprint === fingerprint) return uid;
+      }
+      return null;
+    },
+
     async saveTeacherKey(input) {
       const data = await readLocalFile();
       const classroomIds = normalizeClassrooms(input.classroomIds);
@@ -185,6 +203,7 @@ export function createLocalAiKeyStore(): AiKeyStore {
       const previous = data.teachers[input.uid];
       const record: EncryptedAiKeyRecord = {
         ...encryptApiKey(input.apiKey),
+        keyFingerprint: fingerprintApiKey(input.apiKey),
         last4: lastFour(input.apiKey),
         provider: GEMINI_PROVIDER,
         model: GEMINI_MODEL,

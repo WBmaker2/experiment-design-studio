@@ -8,6 +8,7 @@ import {
   createLocalAiKeyStore,
   decryptApiKey,
   encryptApiKey,
+  fingerprintApiKey,
 } from '../server/aiKeys';
 
 const originalKey = process.env.STUDIO_AI_KEY_ENCRYPTION_KEY;
@@ -71,6 +72,28 @@ describe('AI key encryption and local store', () => {
         classroomIds: ['LUMI-5-2'],
       }),
     ).rejects.toBeInstanceOf(AiKeyStoreError);
+  });
+
+  it('finds a returning teacher by key fingerprint after key rotation', async () => {
+    const store = createLocalAiKeyStore();
+    const firstKey = 'AIza-teacher-one-first-key';
+    const secondKey = 'AIza-teacher-one-second-key';
+    await store.saveTeacherKey({
+      uid: 'teacher_1',
+      email: 'one@example.com',
+      apiKey: firstKey,
+      classroomIds: ['LUMI-5-2'],
+    });
+    expect(await store.findTeacherUidByFingerprint(fingerprintApiKey(firstKey))).toBe('teacher_1');
+
+    await store.saveTeacherKey({
+      uid: 'teacher_1',
+      email: 'one@example.com',
+      apiKey: secondKey,
+      classroomIds: ['LUMI-5-2', 'LUMI-6-1'],
+    });
+    expect(await store.findTeacherUidByFingerprint(fingerprintApiKey(firstKey))).toBeNull();
+    expect(await store.findTeacherUidByFingerprint(fingerprintApiKey(secondKey))).toBe('teacher_1');
   });
 
   it('removes the key and classroom bindings on disconnect', async () => {
