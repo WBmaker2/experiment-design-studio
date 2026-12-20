@@ -279,6 +279,20 @@ export const api = {
     return result;
   },
 
+  async checkGeminiKey(apiKey: string): Promise<{
+    ok: boolean;
+    provider: 'gemini';
+    model: string;
+    latencyMs: number;
+  }> {
+    return request('/teacherKeyCheck', {
+      body: { apiKey },
+      student: false,
+      teacher: false,
+      timeoutMs: 30_000,
+    });
+  },
+
   async teacherLoginWithKey(
     apiKey: string,
     classroomIds: string[],

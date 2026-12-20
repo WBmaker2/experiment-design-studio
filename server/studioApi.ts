@@ -815,6 +815,30 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
+    if (path === '/teacherKeyCheck' && method === 'POST') {
+      const body = await readJson(req);
+      const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      if (apiKey.length > 512) {
+        throw new ApiError(400, 'INVALID_KEY', 'Gemini API 키를 다시 확인해 주세요.');
+      }
+      const startedAt = Date.now();
+      const validation = await validateGeminiKey(apiKey);
+      if (!validation.ok) {
+        throw new ApiError(
+          400,
+          validation.code ?? 'GEMINI_KEY_INVALID',
+          validation.message ?? 'Gemini API 키를 확인하지 못했어요.',
+        );
+      }
+      sendJson(res, 200, {
+        ok: true,
+        provider: 'gemini',
+        model: validation.model,
+        latencyMs: Math.max(0, Date.now() - startedAt),
+      });
+      return;
+    }
+
     if (path === '/teacherLoginWithKey' && method === 'POST') {
       const body = await readJson(req);
       const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';

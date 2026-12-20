@@ -9,8 +9,23 @@ import { Dialog } from '../components/ui/Dialog';
 import { Notice } from '../components/ui/Feedback';
 import { Icon } from '../components/Icon';
 import { Lumi } from '../components/Lumi';
+import { api, ApiError } from '../lib/api';
 
 const AI_STUDIO_API_KEY_URL = 'https://aistudio.google.com/apikey';
+
+type KeyCheckState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'ok'; model: string; latencyMs: number }
+  | { status: 'error'; message: string };
+
+function formatLatency(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}초` : `${ms}ms`;
+}
+
+function formatModelName(model: string): string {
+  return model === 'gemini-3.5-flash-lite' ? 'Gemini 3.5 Flash Lite' : model;
+}
 
 export default function TeacherLogin() {
   usePageTitle('교사 로그인');
@@ -32,12 +47,15 @@ export default function TeacherLogin() {
   const [showKey, setShowKey] = useState(false);
   const [selectedClassrooms, setSelectedClassrooms] = useState<string[]>([]);
   const [dialogError, setDialogError] = useState('');
+  const [keyCheck, setKeyCheck] = useState<KeyCheckState>({ status: 'idle' });
   const keyInputRef = useRef<HTMLInputElement>(null);
+  const keyCheckSeq = useRef(0);
   const from = (location.state as { from?: string } | null)?.from;
   const nextPath = from && from.startsWith('/teacher') ? from : '/teacher';
   const serverReady = mode === 'server';
   const showDevLogin = import.meta.env.DEV && authMode === 'code';
   const keyReady = Boolean(apiKey.trim() && selectedClassrooms.length);
+  const checking = keyCheck.status === 'checking';
 
   useEffect(() => {
     if (!keyDialogOpen) return;
@@ -48,17 +66,54 @@ export default function TeacherLogin() {
   if (teacher) return <Navigate to={isMaster ? '/admin' : nextPath} replace />;
 
   function openKeyDialog() {
+    keyCheckSeq.current += 1;
     setDialogError('');
+    setKeyCheck({ status: 'idle' });
     setKeyDialogOpen(true);
   }
 
   function closeKeyDialog() {
     if (busy) return;
+    keyCheckSeq.current += 1;
     setKeyDialogOpen(false);
     setApiKey('');
     setShowKey(false);
     setSelectedClassrooms([]);
     setDialogError('');
+    setKeyCheck({ status: 'idle' });
+  }
+
+  function updateApiKey(value: string) {
+    setApiKey(value);
+    setDialogError('');
+    keyCheckSeq.current += 1;
+    setKeyCheck({ status: 'idle' });
+  }
+
+  async function handleCheckKey() {
+    const trimmed = apiKey.trim();
+    if (!trimmed) {
+      setKeyCheck({ status: 'error', message: 'Gemini API 키를 입력해 주세요.' });
+      return;
+    }
+    const seq = keyCheckSeq.current + 1;
+    keyCheckSeq.current = seq;
+    setKeyCheck({ status: 'checking' });
+    setDialogError('');
+    try {
+      const result = await api.checkGeminiKey(trimmed);
+      if (seq !== keyCheckSeq.current) return;
+      setKeyCheck({ status: 'ok', model: result.model, latencyMs: result.latencyMs });
+    } catch (error) {
+      if (seq !== keyCheckSeq.current) return;
+      setKeyCheck({
+        status: 'error',
+        message:
+          error instanceof ApiError
+            ? error.message
+            : 'Gemini API 연결을 확인하지 못했어요. 네트워크를 확인해 주세요.',
+      });
+    }
   }
 
   function toggleClassroom(classroomId: string) {
@@ -89,11 +144,13 @@ export default function TeacherLogin() {
         setDialogError(result.message);
         return;
       }
+      keyCheckSeq.current += 1;
       setKeyDialogOpen(false);
       setApiKey('');
       setShowKey(false);
       setSelectedClassrooms([]);
       setDialogError('');
+      setKeyCheck({ status: 'idle' });
       notify(result.message);
       navigate(nextPath, { replace: true });
     } finally {
@@ -267,8 +324,8 @@ export default function TeacherLogin() {
               type="submit"
               form="gemini-key-login-form"
               icon="lock"
-              pulse={keyReady && !busy}
-              disabled={busy || !keyReady}
+              pulse={keyReady && !busy && !checking}
+              disabled={busy || checking || !keyReady}
             >
               {busy ? '키 확인 중…' : '키 연결하고 시작하기'}
             </Button>
@@ -320,10 +377,7 @@ export default function TeacherLogin() {
                 className="input"
                 type={showKey ? 'text' : 'password'}
                 value={apiKey}
-                onChange={(event) => {
-                  setApiKey(event.target.value);
-                  setDialogError('');
-                }}
+                onChange={(event) => updateApiKey(event.target.value)}
                 placeholder="AIza로 시작하는 Gemini API 키"
                 autoComplete="off"
                 spellCheck={false}
@@ -335,9 +389,48 @@ export default function TeacherLogin() {
               >
                 {showKey ? '숨기기' : '보기'}
               </Button>
+              <Button
+                variant="quiet"
+                size="sm"
+                icon="check"
+                disabled={busy || checking || !apiKey.trim()}
+                onClick={handleCheckKey}
+              >
+                {checking ? '확인 중…' : '연결 확인'}
+              </Button>
             </div>
+            {keyCheck.status === 'checking' && (
+              <p
+                className="key-login-check key-login-check--checking"
+                role="status"
+                aria-live="polite"
+              >
+                <Icon name="refresh" size={15} />
+                <span>키가 Gemini API에 연결되는지 확인하고 있어요…</span>
+              </p>
+            )}
+            {keyCheck.status === 'ok' && (
+              <p
+                className="key-login-check key-login-check--ok"
+                role="status"
+                aria-live="polite"
+              >
+                <Icon name="check" size={15} />
+                <span>
+                  <strong>연결되었어요.</strong> {formatModelName(keyCheck.model)}에서 정상
+                  응답을 받았어요 ({formatLatency(keyCheck.latencyMs)}).
+                </span>
+              </p>
+            )}
+            {keyCheck.status === 'error' && (
+              <p className="key-login-check key-login-check--error" role="alert">
+                <Icon name="alert" size={15} />
+                <span>{keyCheck.message}</span>
+              </p>
+            )}
             <p className="field__hint">
-              키는 암호화해 저장하고 화면에는 끝 4자리만 표시합니다.
+              키를 입력한 뒤 <strong>연결 확인</strong>으로 응답을 먼저 확인할 수 있어요. 키는
+              암호화해 저장하고 화면에는 끝 4자리만 표시합니다.
             </p>
           </div>
 

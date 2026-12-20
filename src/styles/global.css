@@ -15009,6 +15009,40 @@ body,
   font-size: 0.78rem;
 }
 
+.key-login-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 8px 0 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.key-login-check .icon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.key-login-check--checking {
+  border: 1.5px dashed var(--line);
+  background: var(--paper-2);
+  color: var(--ink-soft);
+}
+
+.key-login-check--ok {
+  border: 1.5px solid rgba(44, 122, 123, 0.35);
+  background: var(--teal-tint);
+  color: var(--teal-deep);
+}
+
+.key-login-check--error {
+  border: 1.5px solid rgba(180, 68, 48, 0.35);
+  background: var(--red-tint);
+  color: var(--red-deep);
+}
+
 .key-login-error {
   display: flex;
   align-items: flex-start;

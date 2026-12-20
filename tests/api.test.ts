@@ -416,9 +416,12 @@ describe('Teacher BYOK Gemini key API', () => {
     return { store, records };
   }
 
+  let keyStore: ReturnType<typeof memoryStore>;
+
   beforeEach(() => {
     process.env.AI_MOCK = '1';
-    configureAiKeyStore(memoryStore().store);
+    keyStore = memoryStore();
+    configureAiKeyStore(keyStore.store);
   });
 
   afterEach(() => {
@@ -478,6 +481,37 @@ describe('Teacher BYOK Gemini key API', () => {
     });
     expect(connected.statusCode).toBe(400);
     expect(connected.json().error.code).toBe('CLASSROOM_REQUIRED');
+  });
+
+  it('checks a Gemini key connection without saving the key or signing in', async () => {
+    const response = await call({
+      method: 'POST',
+      url: '/api/teacherKeyCheck',
+      body: { apiKey: 'mock-gemini-key-check-123456' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      ok: true,
+      provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+    });
+    expect(typeof response.json().latencyMs).toBe('number');
+    expect(keyStore.records.size).toBe(0);
+
+    const bootstrap = await call({ url: '/api/bootstrap' });
+    expect(bootstrap.json().teacher).toBe(false);
+  });
+
+  it('rejects a too-short Gemini key on connection check', async () => {
+    const response = await call({
+      method: 'POST',
+      url: '/api/teacherKeyCheck',
+      body: { apiKey: 'abc' },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe('INVALID_KEY');
+    expect(response.json().error.message).toContain('Gemini API 키');
+    expect(keyStore.records.size).toBe(0);
   });
 
   it('signs a teacher in with a Gemini key in Google deployment mode', async () => {
