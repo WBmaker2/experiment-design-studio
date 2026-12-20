@@ -415,6 +415,20 @@ function aiKeyUsageByClassroom(db: StudioDatabase) {
   );
 }
 
+async function classroomAiKey(classroomId: string) {
+  if (isAiMock()) return null;
+  try {
+    return await aiKeyStore().resolveClassroomKey(classroomId);
+  } catch (error) {
+    // A corrupt or undecryptable key must never block a student's review.
+    console.warn(
+      '[studio-api] classroom AI key unavailable; using rules:',
+      error instanceof Error ? error.message : 'unknown error',
+    );
+    return null;
+  }
+}
+
 function aiKeyStatusPayload(status: AiKeyStatus | null) {
   if (!status) {
     return {
@@ -997,9 +1011,7 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
       }
       const evaluation = evaluateDesign(session.design, template);
       let review = evaluation.review;
-      const aiKey = isAiMock()
-        ? null
-        : await aiKeyStore().resolveClassroomKey(session.classroomId);
+      const aiKey = await classroomAiKey(session.classroomId);
       if (
         (isAiMock() || aiKey) &&
         aiQuotaLeft(db, student.uid, 'student') > 0 &&
@@ -1049,9 +1061,7 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
       session.updatedAt = nowIso();
       const template = templateById(db, session.templateId);
       let hint: string | null = null;
-      const aiKey = isAiMock()
-        ? null
-        : await aiKeyStore().resolveClassroomKey(session.classroomId);
+      const aiKey = await classroomAiKey(session.classroomId);
       if (
         (isAiMock() || aiKey) &&
         aiQuotaLeft(db, student.uid, 'student') > 0 &&
@@ -1167,9 +1177,7 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
         session.designScore ?? session.reviews[session.reviews.length - 1]?.total,
       );
       let feedback = feedbackBase;
-      const aiKey = isAiMock()
-        ? null
-        : await aiKeyStore().resolveClassroomKey(session.classroomId);
+      const aiKey = await classroomAiKey(session.classroomId);
       if (
         (isAiMock() || aiKey) &&
         aiQuotaLeft(db, student.uid, 'student') > 0 &&
