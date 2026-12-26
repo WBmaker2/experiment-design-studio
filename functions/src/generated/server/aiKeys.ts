@@ -9,7 +9,7 @@ export interface AiKeyStatus {
   connected: boolean;
   provider: typeof GEMINI_PROVIDER;
   model: string;
-  /** Server-only fingerprint used to recognize a returning key teacher. */
+  /** Server-only fingerprint used to keep one key on one teacher account. */
   keyFingerprint?: string;
   last4?: string;
   classrooms: string[];
@@ -28,7 +28,7 @@ export interface EncryptedAiKeyRecord {
   ciphertext: string;
   iv: string;
   tag: string;
-  /** SHA-256 of the API key. Used to recognize a returning key teacher. */
+  /** SHA-256 of the API key. Used to keep one key on one teacher account. */
   keyFingerprint?: string;
   last4: string;
   provider: typeof GEMINI_PROVIDER;
@@ -37,6 +37,15 @@ export interface EncryptedAiKeyRecord {
   classroomIds: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Records made by the removed Gemini-key login (2026-12-20 to 2026-12-26) use
+ * a `key_` uid. Nobody can sign in as them, so their keys are never used and
+ * they do not hold on to a classroom.
+ */
+export function isLegacyKeyOwner(uid: string): boolean {
+  return uid.startsWith('key_');
 }
 
 export interface SaveAiKeyInput {
@@ -192,7 +201,7 @@ export function createLocalAiKeyStore(): AiKeyStore {
       const classroomIds = normalizeClassrooms(input.classroomIds);
       for (const classroomId of classroomIds) {
         const owner = data.classrooms[classroomId];
-        if (owner && owner !== input.uid) {
+        if (owner && owner !== input.uid && !isLegacyKeyOwner(owner)) {
           throw new AiKeyStoreError(
             'AI_KEY_CONFLICT',
             '이미 다른 교사가 연결한 학급이 있어요. 그 교사가 연결을 해제한 뒤 다시 시도해 주세요.',
@@ -235,7 +244,7 @@ export function createLocalAiKeyStore(): AiKeyStore {
     async getClassroomStatus(classroomId) {
       const data = await readLocalFile();
       const owner = data.classrooms[classroomId];
-      const record = owner ? data.teachers[owner] : undefined;
+      const record = owner && !isLegacyKeyOwner(owner) ? data.teachers[owner] : undefined;
       if (!record) return null;
       const status = statusFromRecord(record);
       delete status.ownerEmail;
@@ -245,7 +254,7 @@ export function createLocalAiKeyStore(): AiKeyStore {
     async resolveClassroomKey(classroomId) {
       const data = await readLocalFile();
       const owner = data.classrooms[classroomId];
-      const record = owner ? data.teachers[owner] : undefined;
+      const record = owner && !isLegacyKeyOwner(owner) ? data.teachers[owner] : undefined;
       if (!owner || !record) return null;
       return {
         ...statusFromRecord(record),

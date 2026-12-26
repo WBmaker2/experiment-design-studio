@@ -8,6 +8,7 @@ import { CLASSROOMS, RUBRIC } from '../../data/studio';
 import { StatusBadge } from '../../components/ui/Badges';
 import { buttonClass } from '../../components/ui/Button';
 import { Icon } from '../../components/Icon';
+import { Notice } from '../../components/ui/Feedback';
 import { downloadCsv } from '../../lib/csv';
 import { formatShortDate } from '../../lib/utils';
 import { teacherDesignPath } from '../../lib/routes';
@@ -23,7 +24,7 @@ const STATUS_GROUPS: { label: string; statuses: SessionStatus[]; tone: string }[
 
 export default function TeacherDashboard() {
   usePageTitle('교사 대시보드');
-  const { sessions, getTemplate, notify, teacher, mode } = useStudio();
+  const { sessions, getTemplate, notify, teacher, mode, aiStatus } = useStudio();
   const [classroomId, setClassroomId] = useState('all');
   const classesWithSessions = CLASSROOMS.filter((classroom) =>
     sessions.some((session) => session.classroomId === classroom.id),
@@ -157,6 +158,21 @@ export default function TeacherDashboard() {
             </Link>
           </div>
         </header>
+
+        {mode === 'server' && aiStatus.mode === 'local' && (
+          <Notice className="dashboard-key-notice" title="Gemini API 키를 연결하면 AI 멘토가 켜져요">
+            <p>
+              선생님의 키로 선택한 학급의 설계 검토와 힌트를 도와요. 연결하기 전에는
+              규칙 기반 루미로 동작해요.
+            </p>
+            <Link
+              to="/teacher/settings#ai-title"
+              className={buttonClass({ variant: 'quiet', size: 'sm' })}
+            >
+              설정에서 키 연결하기
+            </Link>
+          </Notice>
+        )}
 
         <section className="stat-grid" aria-label="학급 요약">
           <div className="stat-card">

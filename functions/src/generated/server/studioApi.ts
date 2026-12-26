@@ -31,7 +31,13 @@ import {
   validateGeminiKey,
   type AiMode,
 } from './ai';
-import { aiKeyStore, AiKeyStoreError, fingerprintApiKey, type AiKeyStatus } from './aiKeys';
+import {
+  aiKeyStore,
+  AiKeyStoreError,
+  fingerprintApiKey,
+  isLegacyKeyOwner,
+  type AiKeyStatus,
+} from './aiKeys';
 import { PROMPT_VERSION } from './prompts';
 import {
   appendAudit,
@@ -212,20 +218,14 @@ function tokenTeacher(db: StudioDatabase, req: IncomingMessage): TeacherRecord |
 }
 
 async function requireTeacher(db: StudioDatabase, req: IncomingMessage): Promise<TeacherRecord> {
-  // Gemini-key teachers use the token issued by /teacherLoginWithKey. Prefer
-  // it over a stale Firebase Google session, which is only used by master admins.
-  const candidate = tokenTeacher(db, req);
-  if (candidate) return candidate;
-  const adapter = authAdapter();
-  if (adapter?.teacherMode === 'google' && bearerToken(req)) {
-    try {
-      const { teacher } = await resolveGoogleTeacher(db, req);
-      return teacher;
-    } catch (error) {
-      throw authErrorToApiError(error);
-    }
+  // In Google mode only a verified, allowlisted ID token counts. Tokens from
+  // x-teacher-token belong to the local dev login and must never work here.
+  if (authAdapter()?.teacherMode === 'google') {
+    return (await resolveGoogleTeacher(db, req)).teacher;
   }
-  throw new ApiError(401, 'TEACHER_ONLY', '교사 확인이 필요해요.');
+  const teacher = tokenTeacher(db, req);
+  if (!teacher) throw new ApiError(401, 'TEACHER_ONLY', '교사 확인이 필요해요.');
+  return teacher;
 }
 
 async function requireMaster(req: IncomingMessage): Promise<TeacherIdentity> {
@@ -242,10 +242,6 @@ async function requireMaster(req: IncomingMessage): Promise<TeacherIdentity> {
   } catch (error) {
     throw authErrorToApiError(error);
   }
-}
-
-function keyTeacherUid(fingerprint: string): string {
-  return `key_${fingerprint.slice(0, 24)}`;
 }
 
 function aiKeyApiError(error: unknown): unknown {
@@ -309,18 +305,13 @@ async function optionalTeacher(
   db: StudioDatabase,
   req: IncomingMessage,
 ): Promise<TeacherRecord | null> {
-  const candidate = tokenTeacher(db, req);
-  if (candidate) return candidate;
-  const adapter = authAdapter();
-  if (adapter?.teacherMode === 'google' && bearerToken(req)) {
-    try {
-      const { teacher } = await resolveGoogleTeacher(db, req);
-      return teacher;
-    } catch {
-      return null;
-    }
+  if (authAdapter()?.teacherMode !== 'google') return tokenTeacher(db, req);
+  if (!bearerToken(req)) return null;
+  try {
+    return (await resolveGoogleTeacher(db, req)).teacher;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function getSession(db: StudioDatabase, sessionId: string): DesignSession {
@@ -816,6 +807,7 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
     }
 
     if (path === '/teacherKeyCheck' && method === 'POST') {
+      await requireTeacher(db, req);
       const body = await readJson(req);
       const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
       if (apiKey.length > 512) {
@@ -840,95 +832,12 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
     }
 
     if (path === '/teacherLoginWithKey' && method === 'POST') {
-      const body = await readJson(req);
-      const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
-      const classroomIds = Array.isArray(body.classroomIds)
-        ? [...new Set(body.classroomIds.filter((id): id is string => typeof id === 'string'))]
-        : [];
-      if (!classroomIds.length) {
-        throw new ApiError(400, 'CLASSROOM_REQUIRED', '이 키를 사용할 학급을 하나 이상 골라 주세요.');
-      }
-      if (classroomIds.some((id) => !CLASSROOMS.some((classroom) => classroom.id === id))) {
-        throw new ApiError(400, 'INVALID_CLASS', '학급 정보를 확인해 주세요.');
-      }
-      const validation = await validateGeminiKey(apiKey);
-      if (!validation.ok) {
-        throw new ApiError(
-          400,
-          validation.code ?? 'GEMINI_KEY_INVALID',
-          validation.message ?? 'Gemini API 키를 확인하지 못했어요.',
-        );
-      }
-      const fingerprint = fingerprintApiKey(apiKey);
-      let uidValue = keyTeacherUid(fingerprint);
-      let existingStatus: AiKeyStatus | null = null;
-      try {
-        const recognizedUid = await aiKeyStore().findTeacherUidByFingerprint(fingerprint);
-        if (recognizedUid) uidValue = recognizedUid;
-        existingStatus = await aiKeyStore().getTeacherStatus(uidValue);
-      } catch (error) {
-        throw aiKeyApiError(error);
-      }
-      if (existingStatus?.keyFingerprint && existingStatus.keyFingerprint !== fingerprint) {
-        // This uid belonged to an older key that was replaced in Settings.
-        // Do not let the replaced key take the teacher account back.
-        throw new ApiError(
-          401,
-          'GEMINI_KEY_REPLACED',
-          '이 키는 더 이상 이 교사 계정에 연결되어 있지 않아요. 새로 연결한 Gemini API 키를 입력해 주세요.',
-        );
-      }
-      const existing = db.teachers[uidValue];
-      const email = existing?.email ?? `gemini-${uidValue.slice(-8)}@byok.local`;
-      const name = existing?.name ?? 'Gemini 선생님';
-      // Logging back in with the same key keeps classrooms that were already
-      // connected from Settings. Use Settings to remove a classroom.
-      const mergedClassroomIds = [
-        ...new Set([...(existingStatus?.classrooms ?? []), ...classroomIds]),
-      ];
-      let status: AiKeyStatus;
-      try {
-        status = await aiKeyStore().saveTeacherKey({
-          uid: uidValue,
-          email,
-          apiKey,
-          classroomIds: mergedClassroomIds,
-        });
-      } catch (error) {
-        throw aiKeyApiError(error);
-      }
-      if (!existing) {
-        db.teachers[uidValue] = {
-          uid: uidValue,
-          email,
-          name,
-          classroomIds: CLASSROOMS.map((classroom) => classroom.id),
-          isMaster: false,
-        };
-        appendAudit(db, {
-          action: 'teacher_login',
-          actorRole: 'teacher',
-          actorUid: uidValue,
-          detail: 'Gemini API 키로 교사 화면에 들어왔어요.',
-        });
-        appendAudit(db, {
-          action: 'ai_key_connected',
-          actorRole: 'teacher',
-          actorUid: uidValue,
-          detail: `Gemini API 키로 교사 화면에 들어왔어요. 학급: ${mergedClassroomIds.join(', ')}.`,
-        });
-      }
-      const token = await issueToken(db, 'teacher', uidValue);
-      await saveDatabase(db);
-      sendJson(res, 200, {
-        teacher: true,
-        isMaster: false,
-        token,
-        profile: { uid: uidValue, name, email },
-        key: aiKeyStatusPayload(status),
-        classrooms: CLASSROOMS,
-      });
-      return;
+      // Removed on 2026-12-26. Tabs still running the old app get a clear answer.
+      throw new ApiError(
+        400,
+        'GOOGLE_LOGIN_REQUIRED',
+        '교사 로그인이 Google 계정으로 바뀌었어요. 페이지를 새로고침한 뒤 다시 로그인해 주세요.',
+      );
     }
 
     if (path === '/teacher/session' && method === 'POST') {
@@ -993,7 +902,10 @@ export async function handleStudioApi(req: IncomingMessage, res: ServerResponse)
         const ownerUid = await aiKeyStore().findTeacherUidByFingerprint(
           fingerprintApiKey(apiKey),
         );
-        if (ownerUid && ownerUid !== teacher.uid) {
+        if (ownerUid && isLegacyKeyOwner(ownerUid)) {
+          // Move a key left by the old key login to its Google teacher.
+          await aiKeyStore().deleteTeacherKey(ownerUid);
+        } else if (ownerUid && ownerUid !== teacher.uid) {
           throw new ApiError(
             409,
             'AI_KEY_IN_USE',

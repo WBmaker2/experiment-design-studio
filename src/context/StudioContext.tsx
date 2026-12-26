@@ -105,9 +105,9 @@ interface StudioContextValue {
   joinClass: (code: string, name: string) => Promise<ApplyResult>;
   leaveClass: () => void;
   loginDevTeacher: () => Promise<ApplyResult>;
-  loginTeacherWithKey: (apiKey: string, classroomIds: string[]) => Promise<ApplyResult>;
-  loginTeacherWithGoogle: () => Promise<ApplyResult>;
-  logoutTeacher: () => void;
+  loginTeacherWithGoogle: (sharedPc: boolean) => Promise<ApplyResult>;
+  /** Resolves once the Google session is gone, so callers can leave the page. */
+  logoutTeacher: () => Promise<void>;
   getTemplate: (templateId: string) => ExperimentTemplate | undefined;
   getClassroom: (classroomId: string) => Classroom | undefined;
   getSession: (sessionId: string) => DesignSession | undefined;
@@ -331,16 +331,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setAppCheckEnabled(Boolean(health.auth?.appCheck));
 
       const googleMode = health.auth?.teacherMode === 'google';
-      if (googleMode) await waitForFirebaseUser();
-      const hasKeyToken = Boolean(getTeacherToken());
-      const hasGoogleSession = googleMode && Boolean(currentFirebaseUser());
-      const hasTeacher = hasKeyToken || hasGoogleSession;
+      if (googleMode) {
+        // Drop tokens left by the old Gemini-key login; the server ignores them.
+        setTeacherToken(null);
+        await waitForFirebaseUser();
+      }
+      const hasTeacher = googleMode ? Boolean(currentFirebaseUser()) : Boolean(getTeacherToken());
 
-      if (googleMode && hasGoogleSession && !hasKeyToken) {
+      if (googleMode && hasTeacher) {
         try {
           await api.teacherSession();
         } catch {
-          // Not an allowlisted master account. Bootstrap still works.
+          // Not allowlisted or the App Check token is not ready yet. Bootstrap still works.
         }
       }
 
@@ -478,7 +480,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (mode === 'server') {
       setStudentToken(null);
       setState((prev) => ({ ...prev, student: null }));
-      if (getTeacherToken()) {
+      if (state.teacher) {
         void refresh();
       } else {
         setState((prev) => ({ ...prev, sessions: [] }));
@@ -486,11 +488,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       return;
     }
     setState((prev) => ({ ...prev, student: null }));
-  }, [mode, refresh]);
+  }, [mode, refresh, state.teacher]);
 
   /**
-   * Local development only. The deployed app signs teachers in with their
-   * Gemini API key, so no teacher code is shown to users.
+   * Local development only. The deployed app uses Google login and the
+   * admin-managed teacher allowlist, so no teacher code is shown to users.
    */
   const loginDevTeacher = useCallback(async (): Promise<ApplyResult> => {
     if (!import.meta.env.DEV) {
@@ -500,7 +502,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       };
     }
     if (authMode === 'google') {
-      return { ok: false, message: '이 서버는 Gemini API 키 로그인을 사용해요.' };
+      return { ok: false, message: '이 서버는 Google 교사 로그인을 사용해요.' };
     }
     if (mode === 'server') {
       try {
@@ -527,35 +529,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return { ok: true, message: '교사 모드로 들어왔어요.' };
   }, [authMode, logLocalAudit, mode, refresh]);
 
-  const loginTeacherWithKey = useCallback(
-    async (apiKey: string, classroomIds: string[]): Promise<ApplyResult> => {
-      try {
-        const session = await api.teacherLoginWithKey(apiKey, classroomIds);
-        // A leftover master Google session must not shadow the key session.
-        if (authMode === 'google') await signOutFirebase();
-        setIsMaster(false);
-        setState((prev) => ({ ...prev, teacher: true }));
-        await refresh();
-        const last4 = session.key.last4 ? ` (끝 ${session.key.last4})` : '';
-        return {
-          ok: true,
-          message: `Gemini API 키를 연결하고 교사 모드에 들어왔어요${last4}.`,
-          isMaster: false,
-        };
-      } catch (error) {
-        return {
-          ok: false,
-          message: messageFor(error, 'Gemini API 키를 확인하지 못했어요. 다시 시도해 주세요.'),
-        };
-      }
-    },
-    [authMode, refresh],
-  );
-
-  const loginTeacherWithGoogle = useCallback(async (): Promise<ApplyResult> => {
+  const loginTeacherWithGoogle = useCallback(async (sharedPc: boolean): Promise<ApplyResult> => {
     try {
       setTeacherToken(null);
-      const credential = await signInTeacherWithGoogle();
+      const credential = await signInTeacherWithGoogle(sharedPc);
       const session = await api.teacherSession();
       setIsMaster(Boolean(session.isMaster));
       setState((prev) => ({ ...prev, teacher: true }));
@@ -590,9 +567,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh]);
 
-  const logoutTeacher = useCallback(() => {
+  const logoutTeacher = useCallback(async () => {
     if (mode === 'server') {
-      if (authMode === 'google') void signOutFirebase();
+      if (authMode === 'google') await signOutFirebase();
       setTeacherToken(null);
       setIsMaster(false);
       setState((prev) => ({ ...prev, teacher: false }));
@@ -1419,7 +1396,6 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     joinClass,
     leaveClass,
     loginDevTeacher,
-    loginTeacherWithKey,
     loginTeacherWithGoogle,
     logoutTeacher,
     getTemplate,

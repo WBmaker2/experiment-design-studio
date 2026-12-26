@@ -53,6 +53,45 @@ export class StudioAuthError extends Error {
   }
 }
 
+/** The verified ID token claims that decide who a teacher is. */
+export interface IdTokenClaims {
+  uid: string;
+  email?: string;
+  email_verified?: boolean;
+  name?: unknown;
+  firebase: { sign_in_provider: string };
+}
+
+/**
+ * Reads the account from an already verified ID token. The Firebase project
+ * also has email/password sign-in for another app, so only Google counts here.
+ */
+export function googleAccountFrom(claims: IdTokenClaims): {
+  uid: string;
+  email: string;
+  name: string;
+} {
+  if (claims.firebase.sign_in_provider !== 'google.com') {
+    throw new StudioAuthError(
+      403,
+      'GOOGLE_ACCOUNT_REQUIRED',
+      'Google 계정으로 로그인해 주세요.',
+    );
+  }
+  if (!claims.email || !claims.email_verified) {
+    throw new StudioAuthError(
+      403,
+      'EMAIL_NOT_VERIFIED',
+      '이메일이 확인된 Google 계정으로 로그인해 주세요.',
+    );
+  }
+  return {
+    uid: claims.uid,
+    email: claims.email,
+    name: typeof claims.name === 'string' && claims.name.trim() ? claims.name : claims.email,
+  };
+}
+
 let adapter: StudioAuthAdapter | null = null;
 
 export function configureAuth(next: StudioAuthAdapter | null): void {

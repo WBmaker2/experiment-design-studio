@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { TeacherHeader } from '../../components/ui/Shell';
 import { AppFooter } from '../../components/ui/Footer';
@@ -11,6 +11,7 @@ import { StatusBadge } from '../../components/ui/Badges';
 import { Dialog } from '../../components/ui/Dialog';
 import { Notice } from '../../components/ui/Feedback';
 import { formatDate, formatDateTime } from '../../lib/utils';
+import { currentFirebaseUser } from '../../lib/firebase';
 import {
   api,
   ApiError,
@@ -19,6 +20,16 @@ import {
   type UsageInfo,
 } from '../../lib/api';
 import type { SessionStatus } from '../../types';
+
+type KeyCheckState =
+  | { status: 'idle' }
+  | { status: 'checking' }
+  | { status: 'ok'; latencyMs: number }
+  | { status: 'error'; message: string };
+
+function formatLatency(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}초` : `${ms}ms`;
+}
 
 export default function TeacherSettings() {
   usePageTitle('교사 설정');
@@ -52,6 +63,9 @@ export default function TeacherSettings() {
   const [aiKeyShow, setAiKeyShow] = useState(false);
   const [aiKeyBusy, setAiKeyBusy] = useState(false);
   const [aiKeyRemoveOpen, setAiKeyRemoveOpen] = useState(false);
+  const [keyCheck, setKeyCheck] = useState<KeyCheckState>({ status: 'idle' });
+  const keyCheckSeq = useRef(0);
+  const googleEmail = authMode === 'google' ? currentFirebaseUser()?.email : null;
 
   const reviewCount = sessions.reduce((sum, session) => sum + session.reviews.length, 0);
   const feedbackCount = sessions.filter((session) => session.analysis?.feedback).length;
@@ -122,6 +136,33 @@ export default function TeacherSettings() {
     );
   }
 
+  function updateAiKeyInput(value: string) {
+    setAiKeyInput(value);
+    // A result for the previous key must not show next to the new one.
+    keyCheckSeq.current += 1;
+    setKeyCheck({ status: 'idle' });
+  }
+
+  async function handleCheckAiKey() {
+    const seq = keyCheckSeq.current + 1;
+    keyCheckSeq.current = seq;
+    setKeyCheck({ status: 'checking' });
+    try {
+      const result = await api.checkGeminiKey(aiKeyInput.trim());
+      if (seq !== keyCheckSeq.current) return;
+      setKeyCheck({ status: 'ok', latencyMs: result.latencyMs });
+    } catch (error) {
+      if (seq !== keyCheckSeq.current) return;
+      setKeyCheck({
+        status: 'error',
+        message:
+          error instanceof ApiError
+            ? error.message
+            : 'Gemini API 연결을 확인하지 못했어요. 네트워크를 확인해 주세요.',
+      });
+    }
+  }
+
   async function handleConnectAiKey() {
     if (!aiKeyInput.trim()) {
       notify('Gemini API 키를 입력해 주세요.', 'caution');
@@ -135,7 +176,7 @@ export default function TeacherSettings() {
     try {
       const info = await api.connectTeacherAiKey(aiKeyInput.trim(), aiKeyClassrooms);
       setAiKeyInfo(info);
-      setAiKeyInput('');
+      updateAiKeyInput('');
       setAiKeyShow(false);
       await refresh();
       notify('Gemini API 키를 연결했어요.');
@@ -278,9 +319,10 @@ export default function TeacherSettings() {
                 선
               </span>
               <div>
-                <strong>{authMode === 'google' ? 'Gemini 키 교사' : '체험 교사'}</strong>
+                <strong>{authMode === 'google' ? 'Google 교사 계정' : '체험 교사'}</strong>
                 <span>
-                  실험설계 스튜디오 · {mode === 'server' ? '서버 연결 계정' : '로컬 계정'}
+                  {googleEmail ??
+                    `실험설계 스튜디오 · ${mode === 'server' ? '서버 연결 계정' : '로컬 계정'}`}
                 </span>
               </div>
               <span className={`settings-profile__state ${teacher ? 'is-active' : ''}`}>
@@ -290,7 +332,7 @@ export default function TeacherSettings() {
             <p className="field__hint">
               {mode === 'server'
                 ? authMode === 'google'
-                  ? `Gemini API 키로 확인된 교사 세션이에요.${appCheckEnabled ? ' App Check도 켜져 있어요.' : ''}`
+                  ? `관리자가 등록한 Google 계정으로 확인된 교사 세션이에요.${appCheckEnabled ? ' App Check도 켜져 있어요.' : ''}`
                   : '로컬 개발 서버에서는 개발용 체험 세션으로 확인해요.'
                 : '로컬 체험 모드에서는 이 브라우저에만 교사 세션이 유지돼요.'}
             </p>
@@ -298,8 +340,8 @@ export default function TeacherSettings() {
               variant="quiet"
               size="sm"
               icon="arrow-left"
-              onClick={() => {
-                logoutTeacher();
+              onClick={async () => {
+                await logoutTeacher();
                 navigate('/');
               }}
             >
@@ -507,7 +549,7 @@ export default function TeacherSettings() {
                         className="input"
                         type={aiKeyShow ? 'text' : 'password'}
                         value={aiKeyInput}
-                        onChange={(event) => setAiKeyInput(event.target.value)}
+                        onChange={(event) => updateAiKeyInput(event.target.value)}
                         placeholder="Google AI Studio에서 만든 키"
                         autoComplete="off"
                         spellCheck={false}
@@ -519,7 +561,31 @@ export default function TeacherSettings() {
                       >
                         {aiKeyShow ? '숨기기' : '보기'}
                       </Button>
+                      <Button
+                        variant="quiet"
+                        size="sm"
+                        icon="check"
+                        disabled={aiKeyBusy || keyCheck.status === 'checking' || !aiKeyInput.trim()}
+                        onClick={handleCheckAiKey}
+                      >
+                        {keyCheck.status === 'checking' ? '확인 중…' : '연결 확인'}
+                      </Button>
                     </div>
+                    {keyCheck.status === 'ok' && (
+                      <p className="ai-key-check ai-key-check--ok" role="status">
+                        <Icon name="check" size={15} />
+                        <span>
+                          <strong>연결할 수 있는 키예요.</strong> Gemini 3.5 Flash Lite가 응답했어요 (
+                          {formatLatency(keyCheck.latencyMs)}). 학급을 고르고 연결해 주세요.
+                        </span>
+                      </p>
+                    )}
+                    {keyCheck.status === 'error' && (
+                      <p className="ai-key-check ai-key-check--error" role="alert">
+                        <Icon name="alert" size={15} />
+                        <span>{keyCheck.message}</span>
+                      </p>
+                    )}
                     <p className="field__hint">
                       키는 암호화해 저장하고 화면에는 끝 4자리만 표시합니다.
                     </p>

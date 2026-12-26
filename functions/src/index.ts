@@ -9,6 +9,7 @@ import { configureAiKeyStore } from './generated/server/aiKeys';
 import {
   bearerToken,
   configureAuth,
+  googleAccountFrom,
   StudioAuthError,
   type TeacherAllowlistEntry,
   type TeacherIdentity,
@@ -92,7 +93,7 @@ async function masterEmails(): Promise<Set<string>> {
   return emails;
 }
 
-async function verifyMaster(req: Parameters<typeof bearerToken>[0]): Promise<TeacherIdentity> {
+async function verifyGoogleAccount(req: Parameters<typeof bearerToken>[0]) {
   const token = bearerToken(req);
   if (!token) {
     throw new StudioAuthError(401, 'TEACHER_LOGIN_REQUIRED', 'Google로 로그인해 주세요.');
@@ -107,26 +108,22 @@ async function verifyMaster(req: Parameters<typeof bearerToken>[0]): Promise<Tea
       '로그인 정보가 만료됐어요. 다시 로그인해 주세요.',
     );
   }
-  if (!decoded.email || !decoded.email_verified) {
-    throw new StudioAuthError(
-      403,
-      'EMAIL_NOT_VERIFIED',
-      '이메일이 확인된 Google 계정으로 로그인해 주세요.',
-    );
-  }
-  const email = decoded.email.toLowerCase();
+  return googleAccountFrom(decoded);
+}
+
+async function verifyMaster(req: Parameters<typeof bearerToken>[0]): Promise<TeacherIdentity> {
+  const account = await verifyGoogleAccount(req);
+  const email = account.email.toLowerCase();
   const masters = await masterEmails();
   if (!masters.has(email)) {
     throw new StudioAuthError(
       403,
       'ADMIN_ONLY',
-      `${decoded.email} 계정은 마스터 관리자가 아니에요.`,
+      `${account.email} 계정은 마스터 관리자가 아니에요.`,
     );
   }
   return {
-    uid: decoded.uid,
-    email: decoded.email,
-    name: typeof decoded.name === 'string' && decoded.name.trim() ? decoded.name : decoded.email,
+    ...account,
     classroomIds: CLASSROOMS.map((item) => item.id),
     isMaster: true,
   };
@@ -163,28 +160,8 @@ function appCheckCacheKey(token: string): string {
 }
 
 async function verifyTeacher(req: Parameters<typeof bearerToken>[0]): Promise<TeacherIdentity> {
-  const token = bearerToken(req);
-  if (!token) {
-    throw new StudioAuthError(401, 'TEACHER_LOGIN_REQUIRED', 'Google로 로그인해 주세요.');
-  }
-  let decoded;
-  try {
-    decoded = await getAuth().verifyIdToken(token);
-  } catch {
-    throw new StudioAuthError(
-      401,
-      'INVALID_ID_TOKEN',
-      '로그인 정보가 만료됐어요. 다시 로그인해 주세요.',
-    );
-  }
-  if (!decoded.email || !decoded.email_verified) {
-    throw new StudioAuthError(
-      403,
-      'EMAIL_NOT_VERIFIED',
-      '이메일이 확인된 Google 계정으로 로그인해 주세요.',
-    );
-  }
-  const email = decoded.email.toLowerCase();
+  const account = await verifyGoogleAccount(req);
+  const email = account.email.toLowerCase();
   const isMaster = (await masterEmails()).has(email);
   if (!isMaster) {
     const allowed = await allowedTeacherEmails();
@@ -192,14 +169,12 @@ async function verifyTeacher(req: Parameters<typeof bearerToken>[0]): Promise<Te
       throw new StudioAuthError(
         403,
         'TEACHER_NOT_ALLOWED',
-        `${decoded.email} 계정은 교사 허용 목록에 없어요. 학교 관리자에게 추가를 요청해 주세요.`,
+        `${account.email} 계정은 교사 허용 목록에 없어요. 학교 관리자에게 추가를 요청해 주세요.`,
       );
     }
   }
   return {
-    uid: decoded.uid,
-    email: decoded.email,
-    name: typeof decoded.name === 'string' && decoded.name.trim() ? decoded.name : decoded.email,
+    ...account,
     classroomIds: CLASSROOMS.map((item) => item.id),
     isMaster,
   };

@@ -10,6 +10,8 @@ import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/Icon';
 import { Notice } from '../../components/ui/Feedback';
 import { Dialog } from '../../components/ui/Dialog';
+import { SharedPcCheckbox } from '../../components/teacher/SharedPcCheckbox';
+import { isSharedPc, setSharedPc } from '../../lib/sharedPc';
 import { formatDateTime } from '../../lib/utils';
 
 interface TeacherForm {
@@ -27,6 +29,7 @@ export default function AdminTeachers() {
   const [masters, setMasters] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sharedPc, setSharedPcState] = useState(isSharedPc);
   const [error, setError] = useState('');
   const [form, setForm] = useState<TeacherForm>(EMPTY_FORM);
   const [editingEmail, setEditingEmail] = useState<string | null>(null);
@@ -56,9 +59,10 @@ export default function AdminTeachers() {
   }, [isMaster, load, mode]);
 
   async function handleGoogleLogin() {
+    setSharedPc(sharedPc);
     setBusy(true);
     try {
-      const result = await loginTeacherWithGoogle();
+      const result = await loginTeacherWithGoogle(sharedPc);
       notify(result.message, result.ok ? 'success' : 'caution');
       if (result.ok && result.isMaster) await load();
     } finally {
@@ -170,6 +174,7 @@ export default function AdminTeachers() {
             <Button size="lg" pulse icon="user" disabled={busy} onClick={handleGoogleLogin}>
               {busy ? 'Google 로그인 확인 중…' : 'Google 마스터 로그인'}
             </Button>
+            <SharedPcCheckbox checked={sharedPc} onChange={setSharedPcState} disabled={busy} />
           </section>
         ) : !isMaster ? (
           <Notice tone="danger" title="마스터 관리자만 접근할 수 있어요">

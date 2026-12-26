@@ -96,6 +96,26 @@ describe('AI key encryption and local store', () => {
     expect(await store.findTeacherUidByFingerprint(fingerprintApiKey(secondKey))).toBe('teacher_1');
   });
 
+  it('does not use a key left by the old key login, and lets a teacher take its classroom', async () => {
+    const store = createLocalAiKeyStore();
+    await store.saveTeacherKey({
+      uid: 'key_0123456789abcdef01234567',
+      email: 'gemini-legacy@byok.local',
+      apiKey: 'AIza-legacy-login-key',
+      classroomIds: ['LUMI-5-2'],
+    });
+    expect(await store.getClassroomStatus('LUMI-5-2')).toBeNull();
+    expect(await store.resolveClassroomKey('LUMI-5-2')).toBeNull();
+
+    await store.saveTeacherKey({
+      uid: 'teacher_1',
+      email: 'one@example.com',
+      apiKey: 'AIza-teacher-one-key',
+      classroomIds: ['LUMI-5-2'],
+    });
+    expect((await store.resolveClassroomKey('LUMI-5-2'))?.ownerUid).toBe('teacher_1');
+  });
+
   it('removes the key and classroom bindings on disconnect', async () => {
     const store = createLocalAiKeyStore();
     await store.saveTeacherKey({

@@ -6,6 +6,7 @@ import {
   decryptApiKey,
   encryptApiKey,
   fingerprintApiKey,
+  isLegacyKeyOwner,
   lastFour,
   statusFromRecord,
   type AiKeyConnection,
@@ -58,7 +59,7 @@ export function createFirestoreAiKeyStore(firestore: Firestore): AiKeyStore {
     for (const snapshot of targetSnapshots) {
       if (!snapshot.exists) continue;
       const owner = snapshot.get('ownerUid');
-      if (typeof owner === 'string' && owner !== input.uid) {
+      if (typeof owner === 'string' && owner !== input.uid && !isLegacyKeyOwner(owner)) {
         throw new AiKeyStoreError(
           'AI_KEY_CONFLICT',
           '이미 다른 교사가 연결한 학급이 있어요. 그 교사가 연결을 해제한 뒤 다시 시도해 주세요.',
@@ -111,7 +112,7 @@ export function createFirestoreAiKeyStore(firestore: Firestore): AiKeyStore {
     const binding = await classroomKeys.doc(classroomId).get();
     if (!binding.exists) return null;
     const ownerUid = binding.get('ownerUid');
-    if (typeof ownerUid !== 'string' || !ownerUid) return null;
+    if (typeof ownerUid !== 'string' || !ownerUid || isLegacyKeyOwner(ownerUid)) return null;
     const record = await keys.doc(ownerUid).get();
     if (!record.exists) return null;
     const status = statusFromRecord(record.data() as EncryptedAiKeyRecord);
@@ -123,7 +124,7 @@ export function createFirestoreAiKeyStore(firestore: Firestore): AiKeyStore {
     const binding = await classroomKeys.doc(classroomId).get();
     if (!binding.exists) return null;
     const ownerUid = binding.get('ownerUid');
-    if (typeof ownerUid !== 'string' || !ownerUid) return null;
+    if (typeof ownerUid !== 'string' || !ownerUid || isLegacyKeyOwner(ownerUid)) return null;
     const record = await keys.doc(ownerUid).get();
     if (!record.exists) return null;
     const data = record.data() as EncryptedAiKeyRecord;

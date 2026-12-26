@@ -1,8 +1,11 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
+  browserSessionPersistence,
   getAuth,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
   signOut,
   type Auth,
@@ -119,10 +122,25 @@ export async function firebaseAppCheckToken(): Promise<string | null> {
   return null;
 }
 
-export async function signInTeacherWithGoogle(): Promise<UserCredential> {
+/** On a shared PC the session lives in this tab only and ends when it closes. */
+export async function signInTeacherWithGoogle(sharedPc: boolean): Promise<UserCredential> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  return signInWithPopup(auth(), provider);
+  // Not awaited before the popup: browsers block popups that open after a wait.
+  const persistence = setPersistence(
+    auth(),
+    sharedPc ? browserSessionPersistence : browserLocalPersistence,
+  );
+  persistence.catch(() => undefined);
+  const credential = await signInWithPopup(auth(), provider);
+  try {
+    await persistence;
+  } catch (error) {
+    // Never leave a shared PC signed in because the setting could not be applied.
+    await signOutFirebase();
+    throw error;
+  }
+  return credential;
 }
 
 export async function signOutFirebase(): Promise<void> {

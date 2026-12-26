@@ -287,38 +287,8 @@ export const api = {
   }> {
     return request('/teacherKeyCheck', {
       body: { apiKey },
-      student: false,
-      teacher: false,
       timeoutMs: 30_000,
     });
-  },
-
-  async teacherLoginWithKey(
-    apiKey: string,
-    classroomIds: string[],
-  ): Promise<{
-    teacher: boolean;
-    isMaster: boolean;
-    token: string;
-    profile: { uid: string; name: string; email: string };
-    key: TeacherAiKeyState;
-    classrooms: Classroom[];
-  }> {
-    const result = await request<{
-      teacher: boolean;
-      isMaster: boolean;
-      token: string;
-      profile: { uid: string; name: string; email: string };
-      key: TeacherAiKeyState;
-      classrooms: Classroom[];
-    }>('/teacherLoginWithKey', {
-      body: { apiKey, classroomIds },
-      student: false,
-      teacher: false,
-      timeoutMs: 30_000,
-    });
-    setTeacherToken(result.token);
-    return result;
   },
 
   teacherSession(): Promise<{

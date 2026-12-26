@@ -128,6 +128,35 @@ function adminAdapter(initial: TeacherAllowlistEntry[] = [{ email: 'teacher@exam
   };
 }
 
+const secondIdentity: TeacherIdentity = {
+  uid: 'teacher_second',
+  email: 'second@example.com',
+  name: '둘째 교사',
+};
+
+/** Mirrors the deployment: only allowlisted Google ID tokens are teachers. */
+function googleAdapter(): StudioAuthAdapter {
+  return baseAdapter({
+    teacherMode: 'google',
+    async verifyTeacher(req) {
+      const token = req.headers.authorization;
+      if (!token) throw new StudioAuthError(401, 'TEACHER_LOGIN_REQUIRED', 'Google로 로그인해 주세요.');
+      if (token === 'Bearer teacher-token') return teacherIdentity;
+      if (token === 'Bearer second-token') return secondIdentity;
+      throw new StudioAuthError(403, 'TEACHER_NOT_ALLOWED', '허용 목록에 없어요.');
+    },
+  });
+}
+
+async function devTeacherHeaders() {
+  const login = await call({
+    method: 'POST',
+    url: '/api/teacherLogin',
+    body: { code: 'LUMI-TEACHER' },
+  });
+  return { 'x-teacher-token': login.json().token as string };
+}
+
 const masterHeaders = { authorization: 'Bearer master-token' };
 
 beforeEach(() => {
@@ -483,10 +512,21 @@ describe('Teacher BYOK Gemini key API', () => {
     expect(connected.json().error.code).toBe('CLASSROOM_REQUIRED');
   });
 
-  it('checks a Gemini key connection without saving the key or signing in', async () => {
+  it('requires a signed-in teacher to check a Gemini key', async () => {
     const response = await call({
       method: 'POST',
       url: '/api/teacherKeyCheck',
+      body: { apiKey: 'mock-gemini-key-check-123456' },
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error.code).toBe('TEACHER_ONLY');
+  });
+
+  it('checks a Gemini key connection without saving the key', async () => {
+    const response = await call({
+      method: 'POST',
+      url: '/api/teacherKeyCheck',
+      headers: await devTeacherHeaders(),
       body: { apiKey: 'mock-gemini-key-check-123456' },
     });
     expect(response.statusCode).toBe(200);
@@ -497,15 +537,13 @@ describe('Teacher BYOK Gemini key API', () => {
     });
     expect(typeof response.json().latencyMs).toBe('number');
     expect(keyStore.records.size).toBe(0);
-
-    const bootstrap = await call({ url: '/api/bootstrap' });
-    expect(bootstrap.json().teacher).toBe(false);
   });
 
   it('rejects a too-short Gemini key on connection check', async () => {
     const response = await call({
       method: 'POST',
       url: '/api/teacherKeyCheck',
+      headers: await devTeacherHeaders(),
       body: { apiKey: 'abc' },
     });
     expect(response.statusCode).toBe(400);
@@ -514,101 +552,107 @@ describe('Teacher BYOK Gemini key API', () => {
     expect(keyStore.records.size).toBe(0);
   });
 
-  it('signs a teacher in with a Gemini key in Google deployment mode', async () => {
-    configureAuth(
-      baseAdapter({
-        teacherMode: 'google',
-        async verifyTeacher() {
-          throw new StudioAuthError(403, 'TEACHER_NOT_ALLOWED', '허용 목록에 없어요.');
-        },
-      }),
-    );
-
+  it('does not sign anyone in with only a Gemini key', async () => {
+    configureAuth(googleAdapter());
     const login = await call({
       method: 'POST',
       url: '/api/teacherLoginWithKey',
       body: { apiKey: 'mock-gemini-key-login-123456', classroomIds: ['LUMI-5-2'] },
     });
-    expect(login.statusCode).toBe(200);
-    expect(login.json().teacher).toBe(true);
-    expect(login.json().isMaster).toBe(false);
-    expect(login.json().key.connected).toBe(true);
-    expect(login.json().key.last4).toBe('3456');
-    expect(login.json().key.classrooms).toEqual(['LUMI-5-2']);
-
-    const headers = { 'x-teacher-token': login.json().token };
-    const bootstrap = await call({ url: '/api/bootstrap', headers });
-    expect(bootstrap.statusCode).toBe(200);
-    expect(bootstrap.json().teacher).toBe(true);
-    expect(bootstrap.json().isMaster).toBe(false);
-
-    const keyState = await call({ url: '/api/teacher/ai-key', headers });
-    expect(keyState.statusCode).toBe(200);
-    expect(keyState.json().key.connected).toBe(true);
+    expect(login.statusCode).toBe(400);
+    expect(login.json().error.code).toBe('GOOGLE_LOGIN_REQUIRED');
+    expect(login.json().token).toBeUndefined();
+    expect(keyStore.records.size).toBe(0);
   });
 
-  it('recognizes a returning key teacher after the key is replaced in settings', async () => {
-    configureAuth(
-      baseAdapter({
-        teacherMode: 'google',
-        async verifyTeacher() {
-          throw new StudioAuthError(403, 'TEACHER_NOT_ALLOWED', '허용 목록에 없어요.');
-        },
-      }),
-    );
+  it('ignores teacher tokens issued before Google login was required', async () => {
+    // A token issued outside Google mode stands in for one left in the database.
+    const headers = await devTeacherHeaders();
+    configureAuth(googleAdapter());
 
-    const first = await call({
-      method: 'POST',
-      url: '/api/teacherLoginWithKey',
-      body: { apiKey: 'mock-gemini-key-first-111111', classroomIds: ['LUMI-5-2'] },
-    });
-    expect(first.statusCode).toBe(200);
-    const uid = first.json().profile.uid;
-    const headers = { 'x-teacher-token': first.json().token };
+    const bootstrap = await call({ url: '/api/bootstrap', headers });
+    expect(bootstrap.json().teacher).toBe(false);
+    expect(bootstrap.json().sessions).toEqual([]);
 
-    const replaced = await call({
+    const teacherRequests: { method: string; url: string }[] = [
+      { method: 'GET', url: '/api/teacher/roster' },
+      { method: 'GET', url: '/api/teacher/audit' },
+      { method: 'GET', url: '/api/teacher/pilot' },
+      { method: 'GET', url: '/api/teacher/ai-key' },
+      { method: 'POST', url: '/api/teacher/ai-key' },
+      { method: 'DELETE', url: '/api/teacher/ai-key' },
+      { method: 'POST', url: '/api/teacher/retention' },
+      { method: 'POST', url: '/api/teacher/session/delete' },
+      { method: 'POST', url: '/api/teacher/approve' },
+      { method: 'POST', url: '/api/teacher/note' },
+      { method: 'POST', url: '/api/templates' },
+      { method: 'POST', url: '/api/templates/status' },
+      { method: 'POST', url: '/api/templates/assign' },
+      { method: 'POST', url: '/api/teacherKeyCheck' },
+    ];
+    for (const request of teacherRequests) {
+      const response = await call({ ...request, headers, body: {} });
+      expect(response.statusCode, `${request.method} ${request.url}`).toBe(401);
+    }
+  });
+
+  it('lets an allowlisted Google teacher connect their own Gemini key', async () => {
+    configureAuth(googleAdapter());
+    const headers = { authorization: 'Bearer teacher-token' };
+    const connected = await call({
       method: 'POST',
       url: '/api/teacher/ai-key',
       headers,
-      body: {
-        apiKey: 'mock-gemini-key-second-222222',
-        classroomIds: ['LUMI-5-2', 'LUMI-6-1'],
-      },
+      body: { apiKey: 'mock-gemini-key-google-123456', classroomIds: ['LUMI-5-2'] },
     });
-    expect(replaced.statusCode).toBe(200);
-
-    const returned = await call({
-      method: 'POST',
-      url: '/api/teacherLoginWithKey',
-      body: { apiKey: 'mock-gemini-key-second-222222', classroomIds: ['LUMI-6-1'] },
-    });
-    expect(returned.statusCode).toBe(200);
-    expect(returned.json().profile.uid).toBe(uid);
-    expect(returned.json().key.classrooms).toEqual(['LUMI-5-2', 'LUMI-6-1']);
-
-    const oldKey = await call({
-      method: 'POST',
-      url: '/api/teacherLoginWithKey',
-      body: { apiKey: 'mock-gemini-key-first-111111', classroomIds: ['LUMI-5-2'] },
-    });
-    expect(oldKey.statusCode).toBe(401);
-    expect(oldKey.json().error.code).toBe('GEMINI_KEY_REPLACED');
+    expect(connected.statusCode).toBe(200);
+    expect(connected.json().key.model).toBe('gemini-3.5-flash-lite');
+    expect([...keyStore.records.keys()]).toEqual(['teacher_test']);
   });
 
-  it('rejects a classroom already connected by another Gemini key', async () => {
-    const first = await call({
-      method: 'POST',
-      url: '/api/teacherLoginWithKey',
-      body: { apiKey: 'mock-gemini-key-one-111111', classroomIds: ['LUMI-5-2'] },
-    });
-    expect(first.statusCode).toBe(200);
+  it('keeps each Google teacher on their own Gemini key', async () => {
+    configureAuth(googleAdapter());
+    const connect = (token: string, apiKey: string, classroomId: string) =>
+      call({
+        method: 'POST',
+        url: '/api/teacher/ai-key',
+        headers: { authorization: `Bearer ${token}` },
+        body: { apiKey, classroomIds: [classroomId] },
+      });
+    expect((await connect('teacher-token', 'mock-gemini-key-one-111111', 'LUMI-5-2')).statusCode).toBe(200);
 
-    const second = await call({
-      method: 'POST',
-      url: '/api/teacherLoginWithKey',
-      body: { apiKey: 'mock-gemini-key-two-222222', classroomIds: ['LUMI-5-2'] },
+    const taken = await connect('second-token', 'mock-gemini-key-two-222222', 'LUMI-5-2');
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json().error.code).toBe('AI_KEY_CONFLICT');
+
+    const reused = await connect('second-token', 'mock-gemini-key-one-111111', 'LUMI-6-1');
+    expect(reused.statusCode).toBe(409);
+    expect(reused.json().error.code).toBe('AI_KEY_IN_USE');
+
+    expect((await connect('second-token', 'mock-gemini-key-two-222222', 'LUMI-6-1')).statusCode).toBe(200);
+    const mine = await call({
+      url: '/api/teacher/ai-key',
+      headers: { authorization: 'Bearer second-token' },
     });
-    expect(second.statusCode).toBe(409);
-    expect(second.json().error.code).toBe('AI_KEY_CONFLICT');
+    expect(mine.json().key.last4).toBe('2222');
+  });
+
+  it('lets a Google teacher reuse a key left by the old key login', async () => {
+    const apiKey = 'mock-gemini-key-legacy-333333';
+    await keyStore.store.saveTeacherKey({
+      uid: 'key_0123456789abcdef01234567',
+      email: 'gemini-legacy@byok.local',
+      apiKey,
+      classroomIds: ['LUMI-5-2'],
+    });
+    configureAuth(googleAdapter());
+    const connected = await call({
+      method: 'POST',
+      url: '/api/teacher/ai-key',
+      headers: { authorization: 'Bearer teacher-token' },
+      body: { apiKey, classroomIds: ['LUMI-5-2'] },
+    });
+    expect(connected.statusCode).toBe(200);
+    expect([...keyStore.records.keys()]).toEqual(['teacher_test']);
   });
 });

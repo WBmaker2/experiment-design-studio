@@ -1,31 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { PublicHeader } from '../components/ui/Shell';
 import { AppFooter } from '../components/ui/Footer';
 import { usePageTitle } from '../components/usePageTitle';
 import { useStudio } from '../context/StudioContext';
 import { Button } from '../components/ui/Button';
-import { Dialog } from '../components/ui/Dialog';
 import { Notice } from '../components/ui/Feedback';
 import { Icon } from '../components/Icon';
 import { Lumi } from '../components/Lumi';
-import { api, ApiError } from '../lib/api';
-
-const AI_STUDIO_API_KEY_URL = 'https://aistudio.google.com/apikey';
-
-type KeyCheckState =
-  | { status: 'idle' }
-  | { status: 'checking' }
-  | { status: 'ok'; model: string; latencyMs: number }
-  | { status: 'error'; message: string };
-
-function formatLatency(ms: number): string {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}초` : `${ms}ms`;
-}
-
-function formatModelName(model: string): string {
-  return model === 'gemini-3.5-flash-lite' ? 'Gemini 3.5 Flash Lite' : model;
-}
+import { SharedPcCheckbox } from '../components/teacher/SharedPcCheckbox';
+import { isSharedPc, setSharedPc } from '../lib/sharedPc';
 
 export default function TeacherLogin() {
   usePageTitle('교사 로그인');
@@ -34,125 +18,36 @@ export default function TeacherLogin() {
     isMaster,
     mode,
     authMode,
-    classrooms,
-    loginTeacherWithKey,
+    loginTeacherWithGoogle,
     loginDevTeacher,
     notify,
   } = useStudio();
   const navigate = useNavigate();
   const location = useLocation();
   const [busy, setBusy] = useState(false);
-  const [keyDialogOpen, setKeyDialogOpen] = useState(false);
-  const [apiKey, setApiKey] = useState('');
-  const [showKey, setShowKey] = useState(false);
-  const [selectedClassrooms, setSelectedClassrooms] = useState<string[]>([]);
-  const [dialogError, setDialogError] = useState('');
-  const [keyCheck, setKeyCheck] = useState<KeyCheckState>({ status: 'idle' });
-  const keyInputRef = useRef<HTMLInputElement>(null);
-  const keyCheckSeq = useRef(0);
+  const [sharedPc, setSharedPcState] = useState(isSharedPc);
   const from = (location.state as { from?: string } | null)?.from;
   const nextPath = from && from.startsWith('/teacher') ? from : '/teacher';
   const serverReady = mode === 'server';
   const showDevLogin = import.meta.env.DEV && authMode === 'code';
-  const keyReady = Boolean(apiKey.trim() && selectedClassrooms.length);
-  const checking = keyCheck.status === 'checking';
-
-  useEffect(() => {
-    if (!keyDialogOpen) return;
-    const timer = window.setTimeout(() => keyInputRef.current?.focus(), 40);
-    return () => window.clearTimeout(timer);
-  }, [keyDialogOpen]);
 
   if (teacher) return <Navigate to={isMaster ? '/admin' : nextPath} replace />;
 
-  function openKeyDialog() {
-    keyCheckSeq.current += 1;
-    setDialogError('');
-    setKeyCheck({ status: 'idle' });
-    setKeyDialogOpen(true);
-  }
-
-  function closeKeyDialog() {
-    if (busy) return;
-    keyCheckSeq.current += 1;
-    setKeyDialogOpen(false);
-    setApiKey('');
-    setShowKey(false);
-    setSelectedClassrooms([]);
-    setDialogError('');
-    setKeyCheck({ status: 'idle' });
-  }
-
-  function updateApiKey(value: string) {
-    setApiKey(value);
-    setDialogError('');
-    keyCheckSeq.current += 1;
-    setKeyCheck({ status: 'idle' });
-  }
-
-  async function handleCheckKey() {
-    const trimmed = apiKey.trim();
-    if (!trimmed) {
-      setKeyCheck({ status: 'error', message: 'Gemini API 키를 입력해 주세요.' });
+  async function handleGoogleLogin() {
+    if (!serverReady) {
+      notify('교사 로그인은 스튜디오 서버에 연결된 상태에서만 할 수 있어요.', 'caution');
       return;
     }
-    const seq = keyCheckSeq.current + 1;
-    keyCheckSeq.current = seq;
-    setKeyCheck({ status: 'checking' });
-    setDialogError('');
-    try {
-      const result = await api.checkGeminiKey(trimmed);
-      if (seq !== keyCheckSeq.current) return;
-      setKeyCheck({ status: 'ok', model: result.model, latencyMs: result.latencyMs });
-    } catch (error) {
-      if (seq !== keyCheckSeq.current) return;
-      setKeyCheck({
-        status: 'error',
-        message:
-          error instanceof ApiError
-            ? error.message
-            : 'Gemini API 연결을 확인하지 못했어요. 네트워크를 확인해 주세요.',
-      });
-    }
-  }
-
-  function toggleClassroom(classroomId: string) {
-    setSelectedClassrooms((previous) =>
-      previous.includes(classroomId)
-        ? previous.filter((id) => id !== classroomId)
-        : [...previous, classroomId],
-    );
-    setDialogError('');
-  }
-
-  async function handleKeyLogin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = apiKey.trim();
-    if (!trimmed) {
-      setDialogError('Gemini API 키를 입력해 주세요.');
-      return;
-    }
-    if (!selectedClassrooms.length) {
-      setDialogError('이 키를 사용할 학급을 하나 이상 골라 주세요.');
-      return;
-    }
+    setSharedPc(sharedPc);
     setBusy(true);
-    setDialogError('');
     try {
-      const result = await loginTeacherWithKey(trimmed, selectedClassrooms);
+      const result = await loginTeacherWithGoogle(sharedPc);
       if (!result.ok) {
-        setDialogError(result.message);
+        notify(result.message, 'caution');
         return;
       }
-      keyCheckSeq.current += 1;
-      setKeyDialogOpen(false);
-      setApiKey('');
-      setShowKey(false);
-      setSelectedClassrooms([]);
-      setDialogError('');
-      setKeyCheck({ status: 'idle' });
       notify(result.message);
-      navigate(nextPath, { replace: true });
+      navigate(result.isMaster ? '/admin' : nextPath, { replace: true });
     } finally {
       setBusy(false);
     }
@@ -234,21 +129,20 @@ export default function TeacherLogin() {
               </div>
               <h2 id="login-title">선생님, 어서 오세요.</h2>
               <p className="login-card__lead">
-                선생님의 Gemini API 키를 연결하면 학급 학생의 AI 멘토가 켜지고
-                교사 화면을 열 수 있어요.
+                관리자가 등록한 Google 계정으로 로그인하면 학급을 열 수 있어요.
               </p>
               <div className="demo-login-note">
                 <Icon name="info" size={17} />
                 <p>
-                  <strong>제미나이 API 키로 시작해요.</strong> 키는 선택한 학급의
-                  AI 멘토 호출에 쓰이고 학생에게는 보이지 않아요. 점수와 승인
-                  여부는 서버 규칙이 계산합니다.
+                  <strong>Google 로그인 + 교사 등록 명단</strong>으로 확인해요.
+                  학교 관리자가 미리 등록한 Google 이메일만 들어갈 수 있어요.
+                  AI 멘토에 쓸 Gemini API 키는 로그인한 뒤 설정에서 연결해요.
                 </p>
               </div>
               {!serverReady && (
                 <Notice tone="caution" title="서버에 연결되어 있지 않아요">
                   <p>
-                    제미나이 API 키 연결은 서버 연결이 필요해요. 인터넷 연결을
+                    Google 교사 로그인은 서버 연결이 필요해요. 인터넷 연결을
                     확인한 뒤 다시 시도해 주세요.
                   </p>
                   <Button
@@ -264,17 +158,22 @@ export default function TeacherLogin() {
                 size="lg"
                 block
                 pulse={serverReady}
-                icon="lock"
-                iconRight="arrow-right"
+                icon="user"
                 disabled={busy || !serverReady}
-                onClick={openKeyDialog}
+                onClick={handleGoogleLogin}
               >
-                제미나이 API key 입력
+                {busy ? 'Google 로그인 확인 중…' : 'Google 계정으로 로그인'}
               </Button>
+              <SharedPcCheckbox checked={sharedPc} onChange={setSharedPcState} disabled={busy} />
               <p className="login-card__help">
-                키가 없다면 팝업 안의 <strong>AI Studio API 키 발급 페이지</strong>
-                에서 만들 수 있어요. Gemini 무료 등급 키는 입력이 Google 제품
-                개선에 사용될 수 있어 학생 데이터에는 유료 등급 키를 권장합니다.
+                로그인이 안 되면 본인 Google 이메일을 학교 관리자에게 알려
+                주세요. 등록한 뒤에는 바로 들어올 수 있어요.
+              </p>
+              <p className="login-card__help">
+                학교 관리자이신가요?{' '}
+                <Link to="/admin" className="text-link">
+                  교사 계정 등록·관리
+                </Link>
               </p>
               {showDevLogin && (
                 <p className="login-card__footnote login-card__footnote--dev">
@@ -308,163 +207,6 @@ export default function TeacherLogin() {
         </div>
       </main>
       <AppFooter />
-
-      <Dialog
-        open={keyDialogOpen}
-        onClose={closeKeyDialog}
-        className="dialog--key-login"
-        title="제미나이 API 키를 입력해 주세요"
-        description="키를 확인한 뒤 선택한 학급의 AI 멘토를 켜고 교사 화면을 열어요."
-        footer={
-          <>
-            <Button variant="quiet" onClick={closeKeyDialog} disabled={busy}>
-              취소
-            </Button>
-            <Button
-              type="submit"
-              form="gemini-key-login-form"
-              icon="lock"
-              pulse={keyReady && !busy && !checking}
-              disabled={busy || checking || !keyReady}
-            >
-              {busy ? '키 확인 중…' : '키 연결하고 시작하기'}
-            </Button>
-          </>
-        }
-      >
-        <form
-          id="gemini-key-login-form"
-          className="key-login-form"
-          onSubmit={handleKeyLogin}
-          noValidate
-        >
-          <div className="key-login-guide">
-            <div className="key-login-guide__head">
-              <span className="key-login-guide__icon" aria-hidden="true">
-                <Icon name="info" size={18} />
-              </span>
-              <div>
-                <strong>AI Studio에서 API 키를 먼저 만들어 주세요</strong>
-                <p>아래 버튼을 누르면 API 키 발급 페이지가 새 창에서 열려요.</p>
-              </div>
-            </div>
-            <a
-              href={AI_STUDIO_API_KEY_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn--accent btn--md key-login-guide__link"
-            >
-              <Icon name="arrow-right" size={17} />
-              <span>AI Studio API 키 발급 페이지로 이동</span>
-            </a>
-            <ol className="key-login-steps">
-              <li>Google 계정으로 로그인해요.</li>
-              <li>
-                <strong>API 키 만들기</strong>를 눌러 새 키를 만들고 복사해요.
-              </li>
-              <li>복사한 키를 아래 입력란에 붙여넣어요.</li>
-            </ol>
-          </div>
-
-          <div className="field">
-            <label className="field__label" htmlFor="login-gemini-key">
-              Gemini API 키
-            </label>
-            <div className="ai-key-input-row">
-              <input
-                ref={keyInputRef}
-                id="login-gemini-key"
-                className="input"
-                type={showKey ? 'text' : 'password'}
-                value={apiKey}
-                onChange={(event) => updateApiKey(event.target.value)}
-                placeholder="AIza로 시작하는 Gemini API 키"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <Button
-                variant="quiet"
-                size="sm"
-                onClick={() => setShowKey((previous) => !previous)}
-              >
-                {showKey ? '숨기기' : '보기'}
-              </Button>
-              <Button
-                variant="quiet"
-                size="sm"
-                icon="check"
-                disabled={busy || checking || !apiKey.trim()}
-                onClick={handleCheckKey}
-              >
-                {checking ? '확인 중…' : '연결 확인'}
-              </Button>
-            </div>
-            {keyCheck.status === 'checking' && (
-              <p
-                className="key-login-check key-login-check--checking"
-                role="status"
-                aria-live="polite"
-              >
-                <Icon name="refresh" size={15} />
-                <span>키가 Gemini API에 연결되는지 확인하고 있어요…</span>
-              </p>
-            )}
-            {keyCheck.status === 'ok' && (
-              <p
-                className="key-login-check key-login-check--ok"
-                role="status"
-                aria-live="polite"
-              >
-                <Icon name="check" size={15} />
-                <span>
-                  <strong>연결되었어요.</strong> {formatModelName(keyCheck.model)}에서 정상
-                  응답을 받았어요 ({formatLatency(keyCheck.latencyMs)}).
-                </span>
-              </p>
-            )}
-            {keyCheck.status === 'error' && (
-              <p className="key-login-check key-login-check--error" role="alert">
-                <Icon name="alert" size={15} />
-                <span>{keyCheck.message}</span>
-              </p>
-            )}
-            <p className="field__hint">
-              키를 입력한 뒤 <strong>연결 확인</strong>으로 응답을 먼저 확인할 수 있어요. 키는
-              암호화해 저장하고 화면에는 끝 4자리만 표시합니다.
-            </p>
-          </div>
-
-          <fieldset className="ai-key-classes">
-            <legend>이 키를 사용할 학급</legend>
-            {classrooms.map((classroom) => (
-              <label key={classroom.id} className="ai-key-class">
-                <input
-                  type="checkbox"
-                  checked={selectedClassrooms.includes(classroom.id)}
-                  onChange={() => toggleClassroom(classroom.id)}
-                />
-                <span>
-                  <strong>{classroom.name}</strong>
-                  <small>{classroom.id}</small>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-
-          {dialogError && (
-            <p className="key-login-error" role="alert">
-              <Icon name="alert" size={16} /> {dialogError}
-            </p>
-          )}
-
-          <Notice tone="caution" title="학생 데이터에 사용하기 전에 확인해 주세요">
-            <p>
-              Gemini 무료 등급 키는 입력이 Google 제품 개선에 사용될 수 있어요.
-              학생 글이 전송되므로 유료 등급 키를 권장합니다.
-            </p>
-          </Notice>
-        </form>
-      </Dialog>
     </div>
   );
 }

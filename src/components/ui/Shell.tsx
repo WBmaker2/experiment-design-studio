@@ -130,8 +130,8 @@ export function TeacherHeader() {
           <button
             type="button"
             className="btn btn--quiet btn--sm"
-            onClick={() => {
-              logoutTeacher();
+            onClick={async () => {
+              await logoutTeacher();
               window.location.assign('/');
             }}
           >
